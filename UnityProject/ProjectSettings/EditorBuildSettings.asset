@@ -4,6 +4,11 @@
 EditorBuildSettings:
   m_ObjectHideFlags: 0
   serializedVersion: 2
-  m_Scenes: []
-  m_configObjects: {}
+  m_Scenes:
+  - enabled: 1
+    path: Assets/DESI_DR1/Scenes/DESI_VR.unity
+    guid: 6f93f0042d0b94603a3ca0bdbf82f6ce
+  m_configObjects:
+    com.unity.xr.management.loader_settings: {fileID: 11400000, guid: 0a6637a695b9f487589bd32f80a70d13, type: 2}
+    com.unity.xr.openxr.settings4: {fileID: 11400000, guid: d53b3616aafba4f0cbb991bdbda09799, type: 2}
   m_UseUCBPForAssetBundles: 0
