@@ -13,8 +13,9 @@ celestial pole on Unity +Y:
     unity_y = (z_cart_mpc - origin_z) * scale
     unity_z = (y_mpc      - origin_y) * scale
 
-origin is the centre of the shared analysis grid, so the volume cube
-is centred on the dataset's local origin.
+The dataset origin is the observer (Earth, catalog position 0), so a
+viewer standing at the dataset origin sees the sky as from Earth. The
+analysis volume is placed at its own centre within that frame.
 """
 
 import json
@@ -37,6 +38,9 @@ VOLUME_HEADER_FORMAT = "<5I"  # magic, version, nx, ny, nz
 VOLUME_HEADER_SIZE = struct.calcsize(VOLUME_HEADER_FORMAT)
 
 ANALYSIS_METADATA_FILE = OUTPUT_DIR / "density_metadata.json"
+
+# Dataset origin in catalog Mpc: the observer.
+DATASET_ORIGIN_MPC = np.zeros(3)
 
 
 def get_export_directory():

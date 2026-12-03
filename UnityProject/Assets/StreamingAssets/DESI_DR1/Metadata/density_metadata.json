@@ -1,20 +1,23 @@
 {
     "format": "DESI_DENSITY",
-    "version": 2,
+    "version": 4,
     "binary_file": "density.bin",
     "header": "uint32 magic, version, width, height, depth",
-    "data_type": "float16",
-    "endianness": "little",
+    "data_type": "uint8",
+    "quantity": "relative density rho = 1 + delta",
+    "encoding": "byte = round(255 * ln(1 + rho) / log_max)",
+    "decoding": "rho = exp(byte / 255 * log_max) - 1",
+    "log_max": 3.4503952720028943,
     "texture_layout": "Unity Texture3D order: u (Unity x) fastest, then v (Unity y), then w (Unity z)",
     "dimensions": [
-        256,
-        256,
-        256
+        384,
+        384,
+        384
     ],
     "minimum": 0.0,
-    "maximum": 2366.546875,
+    "maximum": 30.512845993041992,
     "analysis": {
-        "grid_size": 256,
+        "grid_size": 384,
         "coordinate_system": "comoving_cartesian",
         "coordinate_unit": "Mpc",
         "axis_order": [
@@ -24,40 +27,60 @@
         ],
         "array_index_order": "[ix, iy, iz]",
         "grid_minimum_mpc": [
-            -4708.653629645116,
-            -4797.25260941091,
-            -3576.178912407403
+            -876.637859517423,
+            -881.3297333257742,
+            -610.8067864525747
         ],
         "grid_maximum_mpc": [
-            4708.324797747315,
-            4619.725817981521,
-            5840.799514985028
+            876.3744075452402,
+            871.6825337368889,
+            1142.2054806100884
         ],
         "grid_center_mpc": [
-            -0.16441594890011402,
-            -88.76339571469452,
-            1132.3103012888125
+            -0.1317259860913964,
+            -4.823599794442657,
+            265.69934707875694
         ],
         "catalog_minimum_mpc": [
-            -4708.653629645116,
-            -4681.908654730114,
-            -2420.4337293310477
+            -816.637859517423,
+            -796.6172665573123,
+            -270.3014905771713
         ],
         "catalog_maximum_mpc": [
-            4708.324797747316,
-            4504.381863300725,
-            4685.054331908673
+            816.3744075452402,
+            786.970066968427,
+            801.7001847346852
         ],
-        "box_size_mpc": 9416.97842739243,
-        "voxel_size_mpc": 36.78507198200168,
+        "padding_mpc": 60.0,
+        "box_size_mpc": 1753.012267062663,
+        "voxel_size_mpc": 4.565136112142352,
         "smoothing_scale_mpc": 5.0,
-        "sigma_voxels": 0.13592470343530702,
-        "galaxy_count": 14140400,
-        "occupied_voxels": 1654500,
-        "mean_smoothed_occupied_density": 8.546629905700684,
-        "normalization": "occupied_voxel_mean",
-        "selection_correction": false,
-        "survey_mask_available": false,
-        "density_interpretation": "Provisional relative observed galaxy density. Not a selection-corrected matter density field."
+        "sigma_voxels": 1.0952575952118924,
+        "tracer": "BGS_BRIGHT",
+        "regions": [
+            "NGC",
+            "SGC"
+        ],
+        "random_indices": [
+            0
+        ],
+        "min_redshift": 0.01,
+        "max_redshift": 0.2,
+        "weight_column": "WEIGHT",
+        "galaxy_count": 1926581,
+        "random_count": 9096019,
+        "alpha": 0.21233520378340645,
+        "mask_coverage_threshold": 0.5,
+        "masked_voxels": 5333471,
+        "mask_volume_fraction": 0.094192487222177,
+        "delta_statistics_in_mask": {
+            "mean": 0.01732037216424942,
+            "std": 1.1198328733444214,
+            "min": -1.0,
+            "max": 29.512845993041992
+        },
+        "selection_correction": true,
+        "estimator": "delta = D_s / (alpha R_s) - 1, CIC, Gaussian smoothing",
+        "density_interpretation": "Smoothed galaxy overdensity of the DESI DR1 LSS sample, corrected for survey selection with randoms. In redshift space (no RSD correction)."
     }
 }

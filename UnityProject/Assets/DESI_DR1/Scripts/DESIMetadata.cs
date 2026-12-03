@@ -23,6 +23,9 @@ public class DESIUnityMetadata
     public float densityDisplayMin;
     public float densityDisplayMax;
 
+    /// <summary>density.bin decode: rho = exp(byte / 255 * densityLogMax) - 1.</summary>
+    public float densityLogMax;
+
     public string galaxyFile;
     public string densityFile;
     public string twebFile;
@@ -31,7 +34,7 @@ public class DESIUnityMetadata
 [Serializable]
 public class DESISpatialMetadata
 {
-    public const int SupportedVersion = 3;
+    public const int SupportedVersion = 4;
 
     public string format;
     public int version;

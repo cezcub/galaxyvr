@@ -1,15 +1,26 @@
+"""
+Galaxies shown in VR, from two sources:
+
+1. LSS galaxies: the DESI LSS sample the cosmic web was computed from
+   (output/lss_galaxies.npz), so galaxies and the web volume agree.
+2. Survey galaxies: the full redshift catalog beyond the LSS redshift
+   range, so the rest of DESI stays visible around the web volume.
+
+Positions are Unity local coordinates relative to the observer (Earth).
+"""
+
 import struct
 
 import numpy as np
 import pyarrow.parquet as pq
 
 from structure.catalog import selection_mask
-from structure.config import CONFIG, INPUT_FILE
+from structure.config import CONFIG, INPUT_FILE, OUTPUT_DIR
 from structure.export.unity import (
     AXIS_MAPPING,
+    DATASET_ORIGIN_MPC,
     get_export_directory,
     get_metadata_directory,
-    load_analysis_metadata,
     mpc_to_unity,
     unity_scale,
     write_json,
@@ -17,9 +28,8 @@ from structure.export.unity import (
 
 MAGIC = b"DSIG"
 
-# Version 2: positions are Unity local coordinates using the
-# (x, z_cart, y) axis mapping in structure/export/unity.py.
-VERSION = 2
+# Version 3: positions relative to the observer (dataset origin).
+VERSION = 3
 
 HEADER_FORMAT = "<4sII"
 HEADER_SIZE = struct.calcsize(HEADER_FORMAT)
@@ -36,10 +46,54 @@ RECORD_SIZE = RECORD_DTYPE.itemsize
 
 BATCH_SIZE = 1_000_000
 
-COLUMNS = ["TARGETID", "Z", "x_mpc", "y_mpc", "z_cart_mpc"]
+LSS_INPUT = OUTPUT_DIR / "lss_galaxies.npz"
 
 
-def iter_valid_batches(parquet_file, columns):
+def to_records(positions_mpc, redshift, targetid, scale):
+
+    unity = mpc_to_unity(positions_mpc, DATASET_ORIGIN_MPC, scale)
+
+    records = np.empty(len(unity), dtype=RECORD_DTYPE)
+    records["x"] = unity[:, 0]
+    records["y"] = unity[:, 1]
+    records["z"] = unity[:, 2]
+    records["redshift"] = redshift
+    records["targetid"] = targetid
+
+    return records
+
+
+def sample_indices(count, budget, rng):
+
+    if budget is None or budget <= 0 or budget >= count:
+        return np.arange(count)
+
+    return np.sort(rng.choice(count, size=int(budget), replace=False))
+
+
+def collect_lss_galaxies(scale, budget, rng):
+
+    if not LSS_INPUT.exists():
+        raise FileNotFoundError(
+            f"{LSS_INPUT} not found. Run the analysis pipeline first."
+        )
+
+    lss = np.load(LSS_INPUT)
+    positions = lss["positions"]
+
+    chosen = sample_indices(len(positions), budget, rng)
+
+    records = to_records(
+        positions[chosen],
+        lss["redshift"][chosen],
+        lss["targetid"][chosen],
+        scale,
+    )
+
+    return records, len(positions)
+
+
+def iter_survey_batches(parquet_file, columns, min_redshift):
 
     for batch in parquet_file.iter_batches(
         batch_size=BATCH_SIZE,
@@ -52,71 +106,40 @@ def iter_valid_batches(parquet_file, columns):
             for name in ("x_mpc", "y_mpc", "z_cart_mpc")
         ]).astype(np.float64, copy=False)
 
-        valid = selection_mask(redshift, positions)
+        # Beyond the LSS range, so the two sources never overlap.
+        valid = selection_mask(redshift, positions) & (redshift > min_redshift)
 
         yield batch, redshift, positions, valid
 
 
-def count_valid(parquet_file):
-
-    total = 0
-
-    for _, _, _, valid in iter_valid_batches(
-        parquet_file,
-        ["Z", "x_mpc", "y_mpc", "z_cart_mpc"],
-    ):
-        total += int(np.count_nonzero(valid))
-
-    return total
-
-
-def collect_galaxies(origin, scale, expected_count):
-
-    print("Reading DESI galaxy catalog...")
+def collect_survey_galaxies(scale, budget, rng, min_redshift):
 
     parquet_file = pq.ParquetFile(INPUT_FILE)
 
-    missing = [
-        c for c in COLUMNS
-        if c not in parquet_file.schema_arrow.names
-    ]
+    columns = ["TARGETID", "Z", "x_mpc", "y_mpc", "z_cart_mpc"]
+
+    missing = [c for c in columns if c not in parquet_file.schema_arrow.names]
 
     if missing:
         raise ValueError(f"Missing Parquet columns: {missing}")
 
-    valid_count = count_valid(parquet_file)
-
-    if valid_count != expected_count:
-        raise RuntimeError(
-            f"Catalog has {valid_count:,} selected galaxies but the "
-            f"analysis grid was built from {expected_count:,}. "
-            "Re-run the analysis pipeline."
+    valid_count = sum(
+        int(np.count_nonzero(valid))
+        for _, _, _, valid in iter_survey_batches(
+            parquet_file, ["Z", "x_mpc", "y_mpc", "z_cart_mpc"], min_redshift
         )
+    )
 
-    settings = CONFIG["visualization"]
-    max_galaxies = settings.get("max_galaxies")
-    rng = np.random.default_rng(int(settings.get("random_seed", 42)))
+    chosen = sample_indices(valid_count, budget, rng)
 
-    if max_galaxies is None or max_galaxies <= 0 \
-            or max_galaxies >= valid_count:
-        chosen = np.arange(valid_count)
-    else:
-        chosen = np.sort(
-            rng.choice(valid_count, size=int(max_galaxies), replace=False)
-        )
-
-    records = np.empty(len(chosen), dtype=RECORD_DTYPE)
-
-    written = 0
+    parts = []
     seen = 0
 
-    for batch, redshift, positions, valid in iter_valid_batches(
-        parquet_file,
-        COLUMNS,
+    for batch, redshift, positions, valid in iter_survey_batches(
+        parquet_file, columns, min_redshift
     ):
         n_valid = int(np.count_nonzero(valid))
 
-        # Chosen indices that fall inside this batch's valid rows.
         lo = np.searchsorted(chosen, seen)
         hi = np.searchsorted(chosen, seen + n_valid)
         local = chosen[lo:hi] - seen
@@ -128,32 +151,18 @@ def collect_galaxies(origin, scale, expected_count):
 
         rows = np.flatnonzero(valid)[local]
 
-        unity = mpc_to_unity(positions[rows], origin, scale)
-
         targetid = batch.column("TARGETID").to_numpy(
             zero_copy_only=False
         ).astype(np.uint64, copy=False)
 
-        block = records[written:written + len(rows)]
-        block["x"] = unity[:, 0]
-        block["y"] = unity[:, 1]
-        block["z"] = unity[:, 2]
-        block["redshift"] = redshift[rows]
-        block["targetid"] = targetid[rows]
+        parts.append(
+            to_records(positions[rows], redshift[rows], targetid[rows], scale)
+        )
 
-        written += len(rows)
+    records = np.concatenate(parts) if parts else np.empty(0, RECORD_DTYPE)
 
-        print(f"Selected {written:,}/{len(chosen):,}", end="\r")
-
-    print()
-
-    if written != len(chosen):
-        raise RuntimeError("Galaxy sampling did not complete.")
-
-    if not np.isfinite(
-        np.column_stack([records["x"], records["y"], records["z"]])
-    ).all():
-        raise ValueError("Invalid transformed galaxy coordinates.")
+    if len(records) != len(chosen):
+        raise RuntimeError("Survey galaxy sampling did not complete.")
 
     return records, valid_count
 
@@ -172,19 +181,44 @@ def write_binary(records, output):
     temporary.replace(output)
 
 
+def redshift_stats(records):
+    if len(records) == 0:
+        return None
+
+    return {
+        "minimum": float(records["redshift"].min()),
+        "maximum": float(records["redshift"].max()),
+        "mean": float(records["redshift"].mean()),
+    }
+
+
 def export_galaxies():
 
     print("\n=== DESI GALAXY EXPORT ===\n")
 
-    analysis = load_analysis_metadata()
-    origin = np.asarray(analysis["grid_center_mpc"], dtype=np.float64)
+    settings = CONFIG["visualization"]
     scale = unity_scale()
+    rng = np.random.default_rng(int(settings.get("random_seed", 42)))
 
-    records, valid_count = collect_galaxies(
-        origin,
-        scale,
-        int(analysis["galaxy_count"]),
+    lss_max_z = float(CONFIG["lss"]["max_redshift"])
+
+    print("LSS galaxies (cosmic-web sample)...")
+    lss_records, lss_total = collect_lss_galaxies(
+        scale, settings.get("max_lss_galaxies"), rng
     )
+
+    print(f"Survey galaxies beyond z = {lss_max_z}...")
+    survey_records, survey_total = collect_survey_galaxies(
+        scale, settings.get("max_survey_galaxies"), rng, lss_max_z
+    )
+
+    # LSS galaxies first: index < lss_count identifies the source.
+    records = np.concatenate([lss_records, survey_records])
+
+    if not np.isfinite(
+        np.column_stack([records["x"], records["y"], records["z"]])
+    ).all():
+        raise ValueError("Invalid transformed galaxy coordinates.")
 
     binary_output = get_export_directory() / "galaxies.bin"
     write_binary(records, binary_output)
@@ -195,13 +229,9 @@ def export_galaxies():
             "format": "DESI_GALAXIES",
             "version": VERSION,
             "binary_file": binary_output.name,
-            "source": INPUT_FILE.name,
-            "total_valid_galaxies": int(valid_count),
-            "exported_galaxies": int(len(records)),
-            "sampled": len(records) < valid_count,
+            "header": "char[4] magic 'DSIG', uint32 version, uint32 count",
             "record_size_bytes": RECORD_SIZE,
             "header_size_bytes": HEADER_SIZE,
-            "header": "char[4] magic 'DSIG', uint32 version, uint32 count",
             "endianness": "little",
             "fields": [
                 {"name": "x", "type": "float32", "offset": 0},
@@ -211,22 +241,37 @@ def export_galaxies():
                 {"name": "targetid", "type": "uint64", "offset": 16},
             ],
             "position_space": (
-                "Unity local coordinates; see spatial_metadata.json"
+                "Unity local coordinates relative to the observer; "
+                "see spatial_metadata.json"
             ),
             "unity_units_per_mpc": scale,
-            "origin_mpc": origin.tolist(),
+            "origin_mpc": DATASET_ORIGIN_MPC.tolist(),
             "axis_mapping": AXIS_MAPPING,
-            "redshift_statistics": {
-                "minimum": float(records["redshift"].min()),
-                "maximum": float(records["redshift"].max()),
-                "mean": float(records["redshift"].mean()),
-            },
+            "sources": [
+                {
+                    "name": "lss",
+                    "description": "DESI DR1 LSS galaxies used for the cosmic web",
+                    "first_record": 0,
+                    "count": int(len(lss_records)),
+                    "available": int(lss_total),
+                    "redshift_statistics": redshift_stats(lss_records),
+                },
+                {
+                    "name": "survey",
+                    "description": f"Full redshift catalog, z > {lss_max_z}",
+                    "first_record": int(len(lss_records)),
+                    "count": int(len(survey_records)),
+                    "available": int(survey_total),
+                    "redshift_statistics": redshift_stats(survey_records),
+                },
+            ],
+            "exported_galaxies": int(len(records)),
         },
     )
 
     print("\n=== GALAXY EXPORT COMPLETE ===")
-    print(f"Valid: {valid_count:,}")
-    print(f"Exported: {len(records):,}")
+    print(f"LSS: {len(lss_records):,} of {lss_total:,}")
+    print(f"Survey: {len(survey_records):,} of {survey_total:,}")
     print(f"Binary: {binary_output}")
 
 

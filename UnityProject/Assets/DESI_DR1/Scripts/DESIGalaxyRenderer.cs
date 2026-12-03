@@ -30,7 +30,7 @@ public class DESIGalaxyRenderer : MonoBehaviour
     private Material materialInstance;
 
     private int galaxyCount;
-    private Vector3 localBoundsSize;
+    private Bounds localBounds;
     private bool isReady;
     private bool visible = true;
 
@@ -98,7 +98,9 @@ public class DESIGalaxyRenderer : MonoBehaviour
         properties = new MaterialPropertyBlock();
         properties.SetBuffer(PositionsId, galaxyBuffer);
 
-        localBoundsSize = dataLoader.Metadata.volumeSize;
+        // Galaxies extend beyond the cosmic-web volume.
+        localBounds = dataLoader.GalaxyLocalBounds;
+        localBounds.Expand(galaxySize * 2f);
 
         isReady = true;
     }
@@ -133,12 +135,14 @@ public class DESIGalaxyRenderer : MonoBehaviour
 
     private Bounds WorldBounds(Matrix4x4 datasetToWorld)
     {
-        Vector3 extents = localBoundsSize * 0.5f;
-        Bounds bounds = new Bounds(datasetToWorld.MultiplyPoint3x4(Vector3.zero), Vector3.zero);
+        Vector3 center = localBounds.center;
+        Vector3 extents = localBounds.extents;
+
+        Bounds bounds = new Bounds(datasetToWorld.MultiplyPoint3x4(center), Vector3.zero);
 
         for (int i = 0; i < 8; i++)
         {
-            Vector3 corner = new Vector3(
+            Vector3 corner = center + new Vector3(
                 (i & 1) == 0 ? -extents.x : extents.x,
                 (i & 2) == 0 ? -extents.y : extents.y,
                 (i & 4) == 0 ? -extents.z : extents.z

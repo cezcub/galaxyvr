@@ -188,32 +188,49 @@ def classify_tweb(
     return structure_map, eigenvalues
 
 
+OUTSIDE_SURVEY = 4
+
+CLASS_LABELS = {
+    0: "void",
+    1: "sheet",
+    2: "filament",
+    3: "knot",
+    OUTSIDE_SURVEY: "outside_survey",
+}
+
+
 def build_tweb(
-    density,
+    delta,
     voxel_size_mpc,
     eigenvalue_threshold=0.2,
     slice_depth=16,
+    mask=None,
 ):
     """
-    Complete T-web reconstruction.
+    Complete T-web reconstruction from a density contrast field.
+
+    delta: smoothed overdensity, 0 outside the survey.
+    mask:  optional bool survey mask; voxels outside are labelled
+           OUTSIDE_SURVEY (4) instead of a web class.
+
+    The FFT treats the box as periodic, so the grid should be padded
+    with delta = 0 around the survey.
     """
 
     print("\n=== T-WEB CLASSIFICATION ===")
 
-    # 1. Density contrast.
-    print("Calculating density contrast...")
+    delta = np.asarray(delta, dtype=np.float32)
 
-    delta = calculate_density_contrast(density)
+    if delta.ndim != 3:
+        raise ValueError("Density contrast must be 3D.")
 
-    # 2. Tidal tensor.
+    if not np.all(np.isfinite(delta)):
+        raise ValueError("Density contrast contains non-finite values.")
+
     print("Calculating tidal tensor...")
 
-    components = calculate_tidal_tensor(
-        delta,
-        voxel_size_mpc,
-    )
+    components = calculate_tidal_tensor(delta, voxel_size_mpc)
 
-    # 3. Eigenvalue classification.
     print("Classifying cosmic-web structures...")
 
     structure_map, eigenvalues = classify_tweb(
@@ -222,55 +239,49 @@ def build_tweb(
         slice_depth=slice_depth,
     )
 
-    # 4. Classification statistics.
-    labels = {
-        0: "void",
-        1: "sheet",
-        2: "filament",
-        3: "knot",
-    }
+    if mask is not None:
+        mask = np.asarray(mask, dtype=bool)
 
-    total = structure_map.size
+        if mask.shape != structure_map.shape:
+            raise ValueError("Mask shape does not match the grid.")
+
+        structure_map[~mask] = OUTSIDE_SURVEY
+        eigenvalues[~mask] = np.nan
+
+    region = mask if mask is not None else np.ones(structure_map.shape, bool)
+    region_total = int(region.sum())
 
     statistics = {}
 
-    for label, name in labels.items():
+    for label, name in CLASS_LABELS.items():
+        if label == OUTSIDE_SURVEY:
+            continue
 
-        count = int(
-            np.count_nonzero(structure_map == label)
-        )
+        count = int(np.count_nonzero(structure_map[region] == label))
 
         statistics[name] = {
             "voxels": count,
-            "percentage": 100.0 * count / total,
+            "percentage_of_survey_volume": 100.0 * count / max(region_total, 1),
         }
 
     metadata = {
-        "method": "T-web",
-        "eigenvalue_threshold": float(
-            eigenvalue_threshold
-        ),
-        "boundary_conditions": "periodic",
+        "method": "T-web (Hahn et al. 2007; Forero-Romero et al. 2009)",
+        "eigenvalue_threshold": float(eigenvalue_threshold),
+        "boundary_conditions": "periodic (padded grid, delta = 0 outside survey)",
         "coordinate_unit": "Mpc",
         "voxel_size_mpc": float(voxel_size_mpc),
-        "density_contrast_normalization": (
-            "complete_grid_mean"
-        ),
-        "classes": labels,
+        "classes": {str(k): v for k, v in CLASS_LABELS.items()},
+        "survey_voxels": region_total,
         "statistics": statistics,
         "scientific_status": (
-            "Exploratory observed-density classification; "
-            "not corrected for DESI survey selection."
+            "Selection-corrected (LSS data + randoms) galaxy overdensity; "
+            "redshift space, galaxy (not matter) density."
         ),
     }
 
-    print("\n=== T-WEB RESULTS ===")
+    print("\n=== T-WEB RESULTS (inside survey) ===")
 
     for name, values in statistics.items():
-
-        print(
-            f"{name.capitalize():12s}: "
-            f"{values['percentage']:.2f}%"
-        )
+        print(f"{name.capitalize():12s}: {values['percentage_of_survey_volume']:.2f}%")
 
     return structure_map, eigenvalues, metadata

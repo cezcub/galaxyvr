@@ -1,14 +1,10 @@
 {
     "format": "DESI_GALAXIES",
-    "version": 2,
+    "version": 3,
     "binary_file": "galaxies.bin",
-    "source": "processed_galaxies.parquet",
-    "total_valid_galaxies": 14140400,
-    "exported_galaxies": 150000,
-    "sampled": true,
+    "header": "char[4] magic 'DSIG', uint32 version, uint32 count",
     "record_size_bytes": 24,
     "header_size_bytes": 12,
-    "header": "char[4] magic 'DSIG', uint32 version, uint32 count",
     "endianness": "little",
     "fields": [
         {
@@ -37,21 +33,43 @@
             "offset": 16
         }
     ],
-    "position_space": "Unity local coordinates; see spatial_metadata.json",
+    "position_space": "Unity local coordinates relative to the observer; see spatial_metadata.json",
     "unity_units_per_mpc": 0.01,
     "origin_mpc": [
-        -0.16441594890011402,
-        -88.76339571469452,
-        1132.3103012888125
+        0.0,
+        0.0,
+        0.0
     ],
     "axis_mapping": {
         "unity_x": "x_mpc",
         "unity_y": "z_cart_mpc",
         "unity_z": "y_mpc"
     },
-    "redshift_statistics": {
-        "minimum": 2.2883907035975426e-07,
-        "maximum": 1.6975724697113037,
-        "mean": 0.5948343873023987
-    }
+    "sources": [
+        {
+            "name": "lss",
+            "description": "DESI DR1 LSS galaxies used for the cosmic web",
+            "first_record": 0,
+            "count": 100000,
+            "available": 1926581,
+            "redshift_statistics": {
+                "minimum": 0.010023219510912895,
+                "maximum": 0.19999967515468597,
+                "mean": 0.1270809918642044
+            }
+        },
+        {
+            "name": "survey",
+            "description": "Full redshift catalog, z > 0.2",
+            "first_record": 100000,
+            "count": 100000,
+            "available": 11138727,
+            "redshift_statistics": {
+                "minimum": 0.20000185072422028,
+                "maximum": 1.6977598667144775,
+                "mean": 0.7207719683647156
+            }
+        }
+    ],
+    "exported_galaxies": 200000
 }

@@ -93,6 +93,7 @@ public class DESIVolumeRenderer : MonoBehaviour
         volumeMaterial.SetTexture("_DensityTex", dataLoader.DensityTexture);
         volumeMaterial.SetFloat("_DensityMin", metadata.densityDisplayMin);
         volumeMaterial.SetFloat("_DensityMax", metadata.densityDisplayMax);
+        volumeMaterial.SetFloat("_DensityLogMax", metadata.densityLogMax);
 
         volumeCube.GetComponent<MeshRenderer>().sharedMaterial = volumeMaterial;
         volumeCube.SetActive(volumeVisible);

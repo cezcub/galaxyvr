@@ -1,7 +1,8 @@
 """
 Export the T-web classification (output/structure_map.npy) for Unity.
 
-One uint8 per voxel: 0 void, 1 sheet, 2 filament, 3 knot.
+One uint8 per voxel: 0 void, 1 sheet, 2 filament, 3 knot,
+4 outside the survey (render as empty).
 """
 
 import numpy as np
@@ -17,7 +18,7 @@ from structure.export.unity import (
 )
 
 MAGIC = 0x54454257  # "TWEB"
-VERSION = 2         # Unity texture order with (x, z_cart, y) axis mapping
+VERSION = 3         # adds class 4 = outside survey
 
 TWEB_INPUT = OUTPUT_DIR / "structure_map.npy"
 
@@ -26,6 +27,7 @@ CLASS_LABELS = {
     1: "Sheet",
     2: "Filament",
     3: "Knot",
+    4: "Outside survey",
 }
 
 
@@ -40,15 +42,15 @@ def validate_tweb(tweb, grid_size):
     if not np.issubdtype(tweb.dtype, np.integer):
         raise TypeError("T-web classification must contain integers.")
 
-    counts = np.bincount(np.asarray(tweb).ravel(), minlength=4)
+    counts = np.bincount(np.asarray(tweb).ravel(), minlength=len(CLASS_LABELS))
 
-    if len(counts) > 4:
+    if len(counts) > len(CLASS_LABELS):
         raise ValueError("Unexpected T-web classification values.")
 
     statistics = {}
 
     for class_id, label in CLASS_LABELS.items():
-        statistics[label.lower()] = {
+        statistics[label.lower().replace(" ", "_")] = {
             "class_id": class_id,
             "voxel_count": int(counts[class_id]),
             "volume_fraction": float(counts[class_id] / tweb.size),
