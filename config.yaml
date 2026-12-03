@@ -12,9 +12,6 @@ selection:
   min_redshift: 0.0
   max_redshift: 2.0
 
-  require_finite_coordinates: true
-  require_positive_redshift: true
-
 # Cosmic-web analysis: DESI DR1 LSS clustering catalogs (data + randoms).
 # Files: <catalog_directory>/<tracer>_<region>_clustering.dat.fits
 #        <catalog_directory>/<tracer>_<region>_<i>_clustering.ran.fits
@@ -40,7 +37,8 @@ lss:
 tweb:
   eigenvalue_threshold: 0.2
   slice_depth: 16
-  save_eigenvalues: true
+  # Writes output/tweb_eigenvalues.npy (~650 MB); nothing reads it.
+  save_eigenvalues: false
 
 visualization:
   # Galaxies shown in VR: the LSS sample that traces the cosmic-web
@@ -50,23 +48,3 @@ visualization:
   max_survey_galaxies: 100000
   random_seed: 42
   unity_units_per_mpc: 0.01
-
-cosmic_web_preview:
-  grid_size: 96
-  smoothing_scale_mpc: 3.0
-
-  max_galaxies: 30000
-  random_seed: 42
-
-  density_percentile_min: 85
-  density_percentile_max: 99.5
-
-  galaxy_point_size: 1.5
-  galaxy_opacity: 0.45
-
-  density_opacity: 0.18
-  density_surface_count: 3
-
-  background: "#050711"
-
-  output_file: "data/cosmic_web/cosmic_web_3d.html"
