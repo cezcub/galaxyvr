@@ -84,4 +84,114 @@ public class DESISceneTests
         for (int i = 0; i < 5; i++)
             yield return null;
     }
+
+    [UnityTest]
+    public IEnumerator InteractionComponentsWorkOnLoadedData()
+    {
+        SceneManager.LoadScene(SceneName);
+        yield return null;
+
+        DESIDataLoader loader = Object.FindFirstObjectByType<DESIDataLoader>();
+
+        float waited = 0f;
+        while (!loader.IsLoaded && !loader.HasFailed && waited < LoadTimeoutSeconds)
+        {
+            waited += Time.unscaledDeltaTime;
+            yield return null;
+        }
+
+        Assert.IsTrue(loader.IsLoaded);
+        yield return null;
+
+        // Wiring.
+        DESIControllerInput input = Object.FindFirstObjectByType<DESIControllerInput>();
+        DESIGrabNavigation grab = Object.FindFirstObjectByType<DESIGrabNavigation>();
+        DESIGalaxySelector selector = Object.FindFirstObjectByType<DESIGalaxySelector>();
+        DESIInfoPanel panel = Object.FindFirstObjectByType<DESIInfoPanel>();
+        DESIVisualizationController views = Object.FindFirstObjectByType<DESIVisualizationController>();
+        DESIComfortVignette vignette = Object.FindFirstObjectByType<DESIComfortVignette>();
+        DESIPerformance performance = Object.FindFirstObjectByType<DESIPerformance>();
+
+        Assert.IsNotNull(input);
+        Assert.IsNotNull(grab);
+        Assert.IsNotNull(grab.leftHand);
+        Assert.IsNotNull(grab.rightHand);
+        Assert.IsNotNull(selector);
+        Assert.IsNotNull(selector.aim);
+        Assert.IsNotNull(selector.marker);
+        Assert.IsNotNull(panel);
+        Assert.IsNotNull(panel.text);
+        Assert.IsNotNull(vignette);
+        Assert.IsNotNull(vignette.navigation);
+        Assert.IsNotNull(performance);
+        Assert.IsNotNull(performance.volumeRenderer);
+        Assert.AreSame(input, grab.input);
+        Assert.AreSame(input, selector.input);
+        Assert.AreSame(panel, selector.infoPanel);
+        Assert.AreSame(panel, views.infoPanel);
+
+        DESIUnityMetadata metadata = loader.Metadata;
+        Assert.Greater(metadata.lssGalaxyCount, 0);
+        Assert.Less(metadata.lssGalaxyCount, loader.GalaxyPositions.Length);
+
+        // Cosmic-web lookups: most LSS galaxies lie inside the survey map.
+        int inside = 0;
+        int checkedCount = Mathf.Min(2000, metadata.lssGalaxyCount);
+
+        for (int i = 0; i < checkedCount; i++)
+        {
+            Vector4 g = loader.GalaxyPositions[i];
+
+            if (loader.TrySampleVolume(new Vector3(g.x, g.y, g.z), out int webClass, out float density)
+                && webClass < DESIDataLoader.OutsideSurveyClass)
+            {
+                Assert.GreaterOrEqual(density, 0f);
+                inside++;
+            }
+        }
+
+        Assert.Greater(inside, checkedCount * 0.9f, "LSS galaxies should sit inside the survey map.");
+
+        // Survey galaxy beyond the volume: no cosmic-web class.
+        Vector4 far = loader.GalaxyPositions[loader.GalaxyPositions.Length - 1];
+        Assert.IsFalse(
+            loader.TrySampleVolume(new Vector3(far.x, far.y, far.z), out int farClass, out _)
+            && farClass < DESIDataLoader.OutsideSurveyClass);
+
+        // Selection: aim exactly at a galaxy from Earth.
+        int target = 1234;
+        Vector4 t = loader.GalaxyPositions[target];
+        Vector3 targetWorld = loader.transform.TransformPoint(new Vector3(t.x, t.y, t.z));
+
+        int picked = selector.SelectAlongRay(new Ray(Vector3.zero, targetWorld));
+        Vector4 p = loader.GalaxyPositions[picked];
+        Vector3 pickedWorld = loader.transform.TransformPoint(new Vector3(p.x, p.y, p.z));
+
+        Assert.That(Vector3.Angle(targetWorld, pickedWorld), Is.LessThan(0.05f),
+            "Selection should pick the galaxy on the ray.");
+        StringAssert.Contains(loader.GalaxyTargetIDs[picked].ToString(), panel.CurrentText);
+        StringAssert.Contains("Cosmic web:", panel.CurrentText);
+
+        yield return null;
+        Assert.IsTrue(selector.marker.gameObject.activeSelf);
+        Assert.That(Vector3.Distance(selector.marker.position, pickedWorld), Is.LessThan(1e-3f));
+
+        // View modes cycle through all four and wrap.
+        var seen = new System.Collections.Generic.HashSet<DESIVisualizationController.ViewMode>();
+        for (int i = 0; i < 4; i++)
+        {
+            views.NextMode();
+            seen.Add(views.CurrentMode);
+        }
+        Assert.AreEqual(4, seen.Count);
+
+        // Grab reset restores the starting view.
+        loader.transform.position = new Vector3(3, 1, 2);
+        loader.transform.localScale = Vector3.one * 4f;
+        grab.ResetView();
+        Assert.AreEqual(Vector3.zero, loader.transform.position);
+        Assert.AreEqual(Vector3.one, loader.transform.localScale);
+
+        yield return null;
+    }
 }

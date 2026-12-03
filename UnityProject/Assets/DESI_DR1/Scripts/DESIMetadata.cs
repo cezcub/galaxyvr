@@ -26,6 +26,12 @@ public class DESIUnityMetadata
     /// <summary>density.bin decode: rho = exp(byte / 255 * densityLogMax) - 1.</summary>
     public float densityLogMax;
 
+    /// <summary>
+    /// galaxies.bin records [0, lssGalaxyCount) are the DESI LSS
+    /// (cosmic-web) sample; the rest are full-catalog survey galaxies.
+    /// </summary>
+    public int lssGalaxyCount;
+
     public string galaxyFile;
     public string densityFile;
     public string twebFile;

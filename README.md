@@ -78,21 +78,47 @@ The Unity project is committed **ready to build**. That includes the URP pipelin
 
 - You start at **Earth**, at the centre of the map. Scale: 1 m = 100 Mpc. North celestial pole is up.
 - The coloured volume around you is the cosmic web out to z = 0.2 (about 830 Mpc). Galaxies beyond it extend to about 4,700 Mpc.
-- **Left stick:** fly in the direction you're looking. **Hold X:** fly 5× faster. **Right stick:** turn.
+- Galaxies are coloured by redshift: pale blue nearby, white and gold farther out, red at the survey's edge.
+
+| Control | Action |
+|---|---|
+| Left stick | Fly in the direction you're looking (**hold X**: 5× faster) |
+| Right stick | Snap turn, 30° per flick |
+| Grip (one hand) | Grab and drag the universe |
+| Both grips | Scale and turn the universe about your hands (north stays up) |
+| Right trigger | Select the galaxy you're pointing at: TARGETID, redshift, distance, cosmic-web environment |
+| A | Cycle views: cosmic web + galaxies → density + galaxies → galaxies only → cosmic web only |
+| B | Show or hide the wrist panel (on your left controller) |
+| Y | Reset the view |
+
+Comfort and performance:
+- The view narrows briefly while you fly (a comfort vignette).
+- Foveated rendering is on.
+- The cosmic-web volume lowers its rendering detail automatically if the frame rate drops.
+
+Several of these can be changed in the Inspector on the `DESI_VR` scene objects:
+
+| Component | Setting |
+|---|---|
+| `DESIVRNavigation` | `snapTurn` (off = smooth turning), `movementSpeed` |
+| `DESIComfortVignette` | `vignetteEnabled` |
+| `DESIPerformance` | `foveationLevel`, `adaptiveRaySteps` |
+| `DESIGalaxyRenderer` | `colorByRedshift` |
 
 ### If something is off
 
 - **DESI → Set Up Project For Quest** re-applies every setting and rebuilds the scene. It's safe to run at any time.
 - Under **Edit → Project Settings → XR Plug-in Management → Project Validation (Android tab)**, any red items block the build; use **Fix All**.
 - **DESI → Validate Shaders** checks that both DESI shaders compile.
-- **Window → General → Test Runner → PlayMode → Run All** loads the scene and checks that all the data loads.
+- **Window → General → Test Runner**: **PlayMode → Run All** loads the scene, then checks data loading, galaxy selection, view modes and the wiring. **EditMode → Run All** tests the grab, turn, picking and performance maths.
 - A *"DESI data loading failed"* error means `Assets/StreamingAssets/DESI_DR1/` is incomplete. Re-clone, or regenerate it with the pipeline above.
 
 ### Headless (CI or scripted)
 
 ```bash
 Unity -batchmode -projectPath UnityProject -buildTarget Android -executeMethod DESIQuestProjectSetup.SetUpProject
-Unity -batchmode -projectPath UnityProject -runTests -testPlatform PlayMode -testResults results.xml
+Unity -batchmode -projectPath UnityProject -runTests -testPlatform EditMode -testResults editmode.xml
+Unity -batchmode -projectPath UnityProject -runTests -testPlatform PlayMode -testResults playmode.xml
 Unity -batchmode -projectPath UnityProject -buildTarget Android -executeMethod DESIQuestProjectSetup.BuildQuestApk
 ```
 
@@ -102,7 +128,7 @@ Unity -batchmode -projectPath UnityProject -buildTarget Android -executeMethod D
 
 | Item | Does |
 |---|---|
-| Set Up Project For Quest | Sets URP, the Android player settings, and OpenXR with Meta Quest and the Touch controllers. Creates the `DESI_VR` scene and puts it in the build. |
+| Set Up Project For Quest | Sets URP, the Android player settings, and OpenXR with Meta Quest, the Touch controllers and foveated rendering. Creates the `DESI_VR` scene and puts it in the build. |
 | Create VR Scene | Rebuilds only `Assets/DESI_DR1/Scenes/DESI_VR.unity` |
 | Add Dataset To Open Scene | Adds the dataset (loader, volume, galaxies) to the current scene |
 | Validate Shaders | Reports DESI shader compile errors |

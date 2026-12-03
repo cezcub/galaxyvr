@@ -6,6 +6,8 @@ volume, the galaxies and the observer. Everything is derived from the
 grid written by the analysis pipeline, so no catalog rescan is needed.
 """
 
+import json
+
 import numpy as np
 
 from structure.config import CONFIG, INPUT_FILE, OUTPUT_DIR
@@ -46,6 +48,28 @@ def density_display_range():
     return 0.0, float(np.percentile(inside, DENSITY_DISPLAY_PERCENTILE))
 
 
+def exported_lss_galaxy_count():
+    """
+    Number of LSS (cosmic-web sample) galaxies at the start of
+    galaxies.bin, from the galaxy exporter's manifest.
+    """
+
+    path = get_metadata_directory() / "galaxies_metadata.json"
+
+    if not path.exists():
+        raise FileNotFoundError(f"{path} not found. Export galaxies first.")
+
+    with open(path, "r", encoding="utf-8") as f:
+        sources = json.load(f)["sources"]
+
+    lss = next(source for source in sources if source["name"] == "lss")
+
+    if lss["first_record"] != 0:
+        raise ValueError("LSS galaxies must be the first records in galaxies.bin.")
+
+    return int(lss["count"])
+
+
 def build_metadata():
 
     analysis = load_analysis_metadata()
@@ -63,6 +87,7 @@ def build_metadata():
     observer_unity = mpc_to_unity(np.zeros(3), origin, scale)
 
     display_min, display_max = density_display_range()
+    lss_galaxy_count = exported_lss_galaxy_count()
     _, density_log_max = encode_density(
         np.load(OUTPUT_DIR / "density_field.npy", mmap_mode="r")
     )
@@ -137,6 +162,7 @@ def build_metadata():
             "densityDisplayMin": display_min,
             "densityDisplayMax": display_max,
             "densityLogMax": density_log_max,
+            "lssGalaxyCount": lss_galaxy_count,
             "galaxyFile": "galaxies.bin",
             "densityFile": "density.bin",
             "twebFile": "tweb.bin",

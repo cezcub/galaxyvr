@@ -45,6 +45,10 @@ public class DESIDataLoader : MonoBehaviour
     /// <summary>Extent of all galaxies, in dataset local space.</summary>
     public Bounds GalaxyLocalBounds { get; private set; }
 
+    // CPU copies of the volume files (header included) for point lookups.
+    private byte[] twebBytes;
+    private byte[] densityBytes;
+
     public bool IsLoaded { get; private set; }
     public bool HasFailed { get; private set; }
 
@@ -75,14 +79,14 @@ public class DESIDataLoader : MonoBehaviour
         yield return DESIStreamingAssets.ReadBytes(
             DESIStreamingAssets.GetPath(Metadata.twebFile), keep, fail);
 
-        if (!Run(error, () => TwebTexture = BuildTwebTexture(bytes)))
+        if (!Run(error, () => { TwebTexture = BuildTwebTexture(bytes); twebBytes = bytes; }))
             yield break;
 
         // Density.
         yield return DESIStreamingAssets.ReadBytes(
             DESIStreamingAssets.GetPath(Metadata.densityFile), keep, fail);
 
-        if (!Run(error, () => DensityTexture = BuildDensityTexture(bytes)))
+        if (!Run(error, () => { DensityTexture = BuildDensityTexture(bytes); densityBytes = bytes; }))
             yield break;
 
         // Galaxies.
@@ -265,6 +269,42 @@ public class DESIDataLoader : MonoBehaviour
             bounds.SetMinMax(min, max);
 
         GalaxyLocalBounds = bounds;
+    }
+
+    /// <summary>
+    /// T-web class (0 void, 1 sheet, 2 filament, 3 knot, 4 outside survey)
+    /// and relative density 1 + delta at a point in dataset local space.
+    /// False if the point lies outside the cosmic-web volume.
+    /// </summary>
+    public bool TrySampleVolume(Vector3 localPosition, out int twebClass, out float relativeDensity)
+    {
+        twebClass = OutsideSurveyClass;
+        relativeDensity = 0f;
+
+        if (!IsLoaded || twebBytes == null || densityBytes == null)
+            return false;
+
+        int n = Metadata.gridResolution;
+
+        Vector3 uvw = new Vector3(
+            (localPosition.x - Metadata.volumeCenter.x) / Metadata.volumeSize.x + 0.5f,
+            (localPosition.y - Metadata.volumeCenter.y) / Metadata.volumeSize.y + 0.5f,
+            (localPosition.z - Metadata.volumeCenter.z) / Metadata.volumeSize.z + 0.5f);
+
+        int u = Mathf.FloorToInt(uvw.x * n);
+        int v = Mathf.FloorToInt(uvw.y * n);
+        int w = Mathf.FloorToInt(uvw.z * n);
+
+        if (u < 0 || v < 0 || w < 0 || u >= n || v >= n || w >= n)
+            return false;
+
+        // Texture order: u fastest, then v, then w (see export/unity.py).
+        long index = VolumeHeaderSize + u + (long)n * (v + (long)n * w);
+
+        twebClass = twebBytes[index];
+        relativeDensity = Mathf.Exp(densityBytes[index] / 255f * Metadata.densityLogMax) - 1f;
+
+        return true;
     }
 
     private void OnDestroy()

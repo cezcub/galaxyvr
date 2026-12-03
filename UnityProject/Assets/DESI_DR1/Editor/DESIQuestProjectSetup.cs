@@ -38,6 +38,7 @@ public static class DESIQuestProjectSetup
     private const string MetaQuestFeatureId = "com.unity.openxr.feature.metaquest";
     private const string OculusTouchProfileId = "com.unity.openxr.feature.input.oculustouch";
     private const string MetaQuestTouchPlusProfileId = "com.unity.openxr.feature.input.metaquestplus";
+    private const string FoveatedRenderingId = "com.unity.openxr.feature.foveatedrendering";
 
     private const string ProductName = "DESI VR";
     private const string ApplicationId = "com.desivr.galaxyvr";
@@ -188,6 +189,8 @@ public static class DESIQuestProjectSetup
         EnableFeature(android, MetaQuestFeatureId);
         EnableFeature(android, OculusTouchProfileId);
         EnableFeature(android, MetaQuestTouchPlusProfileId);
+        // Used by DESIPerformance (XRDisplaySubsystem.foveatedRenderingLevel).
+        EnableFeature(android, FoveatedRenderingId);
 
         // Multiview on Quest; Galaxies.shader and Volume.shader support it.
         openXR.renderMode = OpenXRSettings.RenderMode.SinglePassInstanced;

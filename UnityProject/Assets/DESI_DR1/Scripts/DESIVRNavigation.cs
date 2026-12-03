@@ -1,84 +1,78 @@
 using UnityEngine;
-using UnityEngine.XR;
 
+/// <summary>
+/// Stick locomotion for the XR rig.
+///
+///   Left stick   fly in the direction you are looking (hold X: faster)
+///   Right stick  snap turn (default) or smooth turn
+///
+/// <see cref="ComfortMotion"/> (0..1) reports how much artificial motion
+/// is happening, for <see cref="DESIComfortVignette"/>.
+/// </summary>
 public class DESIVRNavigation : MonoBehaviour
 {
-    [Header("XR Origin")]
+    [Header("References")]
     public Transform xrOrigin;
     public Transform headCamera;
+    public DESIControllerInput input;
 
-    [Header("Movement")]
-    public float movementSpeed = 5f;
-    public float rotationSpeed = 70f;
+    [Header("Flying (metres per second)")]
+    public float movementSpeed = 1f;
+    public float fastMultiplier = 5f;
 
-    [Header("Astronomical navigation")]
-    public float fastMultiplier = 4f;
+    [Header("Turning")]
+    public bool snapTurn = true;
+    public float snapTurnDegrees = 30f;
+    public float smoothTurnSpeed = 60f;
 
-    private InputDevice leftController;
-    private InputDevice rightController;
+    [Range(0f, 0.5f)]
+    public float stickDeadZone = 0.15f;
+
+    public float ComfortMotion { get; private set; }
+
+    private bool snapArmed = true;
 
     private void Update()
     {
-        if (!leftController.isValid)
-        {
-            leftController =
-                InputDevices.GetDeviceAtXRNode(
-                    XRNode.LeftHand
-                );
-        }
-
-        if (!rightController.isValid)
-        {
-            rightController =
-                InputDevices.GetDeviceAtXRNode(
-                    XRNode.RightHand
-                );
-        }
-
-        if (xrOrigin == null || headCamera == null)
+        if (xrOrigin == null || headCamera == null || input == null || input.Left == null)
             return;
 
-        leftController.TryGetFeatureValue(
-            CommonUsages.primary2DAxis,
-            out Vector2 moveInput
-        );
+        Vector2 move = DeadZone(input.Left.StickValue);
+        Vector2 turn = input.Right.StickValue;
 
-        rightController.TryGetFeatureValue(
-            CommonUsages.primary2DAxis,
-            out Vector2 turnInput
-        );
+        float speed = movementSpeed * (input.Left.PrimaryHeld ? fastMultiplier : 1f);
 
-        leftController.TryGetFeatureValue(
-            CommonUsages.primaryButton,
-            out bool fastMode
-        );
+        Vector3 velocity =
+            (headCamera.forward * move.y + headCamera.right * move.x) * speed;
 
-        float speed = movementSpeed;
+        xrOrigin.position += velocity * Time.deltaTime;
 
-        if (fastMode)
-            speed *= fastMultiplier;
+        float motion = move.magnitude;
 
-        // Move relative to headset direction.
-        Vector3 forward = headCamera.forward;
-        Vector3 right = headCamera.right;
+        if (snapTurn)
+        {
+            float degrees = DESIInteractionMath.SnapTurn(turn.x, ref snapArmed, snapTurnDegrees);
 
-        Vector3 movement =
-            forward * moveInput.y +
-            right * moveInput.x;
+            if (degrees != 0f)
+                xrOrigin.RotateAround(headCamera.position, Vector3.up, degrees);
+        }
+        else
+        {
+            float x = DeadZone(turn).x;
+            xrOrigin.RotateAround(headCamera.position, Vector3.up, x * smoothTurnSpeed * Time.deltaTime);
+            motion = Mathf.Max(motion, Mathf.Abs(x));
+        }
 
-        xrOrigin.position +=
-            movement * speed * Time.deltaTime;
+        ComfortMotion = Mathf.Clamp01(motion);
+    }
 
-        // Rotate around the headset position.
-        float yaw =
-            turnInput.x * rotationSpeed * Time.deltaTime;
+    private Vector2 DeadZone(Vector2 value)
+    {
+        float magnitude = value.magnitude;
 
-        Vector3 pivot = headCamera.position;
+        if (magnitude < stickDeadZone)
+            return Vector2.zero;
 
-        xrOrigin.RotateAround(
-            pivot,
-            Vector3.up,
-            yaw
-        );
+        return value * ((magnitude - stickDeadZone) / (1f - stickDeadZone) / magnitude);
     }
 }

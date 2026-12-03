@@ -1,61 +1,82 @@
 using UnityEngine;
 
+/// <summary>
+/// View modes, cycled with A (right controller).
+/// </summary>
 public class DESIVisualizationController : MonoBehaviour
 {
     public enum ViewMode
     {
-        Galaxies = 0,
-        Structures = 1,
-        Combined = 2
+        CosmicWebAndGalaxies = 0,
+        DensityAndGalaxies = 1,
+        GalaxiesOnly = 2,
+        CosmicWebOnly = 3,
     }
 
     [Header("Renderers")]
     public DESIGalaxyRenderer galaxyRenderer;
     public DESIVolumeRenderer volumeRenderer;
 
+    [Header("Input (optional)")]
+    public DESIControllerInput input;
+    public DESIInfoPanel infoPanel;
+
     [Header("Initial view")]
-    public ViewMode initialMode = ViewMode.Combined;
+    public ViewMode initialMode = ViewMode.CosmicWebAndGalaxies;
 
     public ViewMode CurrentMode { get; private set; }
 
     private void Start()
     {
-        SetMode(initialMode);
+        SetMode(initialMode, announce: false);
     }
 
-    public void ShowGalaxies()
+    private void Update()
     {
-        SetMode(ViewMode.Galaxies);
+        if (input != null && input.Right != null && input.Right.PrimaryPressedThisFrame)
+            NextMode();
     }
 
-    public void ShowStructures()
+    public void NextMode()
     {
-        SetMode(ViewMode.Structures);
+        int count = System.Enum.GetValues(typeof(ViewMode)).Length;
+        SetMode((ViewMode)(((int)CurrentMode + 1) % count), announce: true);
     }
 
-    public void ShowCombined()
-    {
-        SetMode(ViewMode.Combined);
-    }
-
-    public void SetMode(ViewMode mode)
+    public void SetMode(ViewMode mode, bool announce = true)
     {
         CurrentMode = mode;
 
-        bool showGalaxies =
-            mode == ViewMode.Galaxies ||
-            mode == ViewMode.Combined;
-
-        bool showStructures =
-            mode == ViewMode.Structures ||
-            mode == ViewMode.Combined;
+        bool galaxies = mode != ViewMode.CosmicWebOnly;
+        bool volume = mode != ViewMode.GalaxiesOnly;
 
         if (galaxyRenderer != null)
-            galaxyRenderer.SetVisible(showGalaxies);
+            galaxyRenderer.SetVisible(galaxies);
 
         if (volumeRenderer != null)
-            volumeRenderer.SetVisible(showStructures);
+        {
+            volumeRenderer.SetVisible(volume);
+            volumeRenderer.SetMode(mode == ViewMode.DensityAndGalaxies
+                ? DESIVolumeRenderer.VisualizationMode.Density
+                : DESIVolumeRenderer.VisualizationMode.Tweb);
+        }
 
-        Debug.Log("DESI visualization mode: " + mode);
+        if (announce && infoPanel != null)
+            infoPanel.ShowMessage("<b>View</b>\n" + Describe(mode) + "\n\n<size=18>A: next view</size>");
+    }
+
+    public static string Describe(ViewMode mode)
+    {
+        switch (mode)
+        {
+            case ViewMode.CosmicWebAndGalaxies:
+                return "Cosmic web + galaxies\nblue: sheets  cyan: filaments  orange: knots";
+            case ViewMode.DensityAndGalaxies:
+                return "Galaxy density + galaxies\nbrighter = denser";
+            case ViewMode.GalaxiesOnly:
+                return "Galaxies only\ncolour = redshift (blue near, red far)";
+            default:
+                return "Cosmic web only";
+        }
     }
 }

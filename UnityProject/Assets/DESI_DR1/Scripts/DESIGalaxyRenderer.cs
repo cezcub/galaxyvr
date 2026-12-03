@@ -15,6 +15,8 @@ public class DESIGalaxyRenderer : MonoBehaviour
     private static readonly int DatasetToWorldId = Shader.PropertyToID("_DatasetToWorld");
     private static readonly int GalaxySizeId = Shader.PropertyToID("_GalaxySize");
     private static readonly int BrightnessId = Shader.PropertyToID("_Brightness");
+    private static readonly int ColorByRedshiftId = Shader.PropertyToID("_ColorByRedshift");
+    private static readonly int RedshiftMaxId = Shader.PropertyToID("_RedshiftMax");
 
     [Header("References")]
     public DESIDataLoader dataLoader;
@@ -25,12 +27,16 @@ public class DESIGalaxyRenderer : MonoBehaviour
     public float galaxySize = 0.025f;
     public float brightness = 1.5f;
 
+    [Tooltip("Colour galaxies by redshift (pale blue near, red far) instead of one colour.")]
+    public bool colorByRedshift = true;
+
     private GraphicsBuffer galaxyBuffer;
     private MaterialPropertyBlock properties;
     private Material materialInstance;
 
     private int galaxyCount;
     private Bounds localBounds;
+    private float redshiftMax = 1f;
     private bool isReady;
     private bool visible = true;
 
@@ -98,6 +104,11 @@ public class DESIGalaxyRenderer : MonoBehaviour
         properties = new MaterialPropertyBlock();
         properties.SetBuffer(PositionsId, galaxyBuffer);
 
+        redshiftMax = 0f;
+
+        foreach (Vector4 galaxy in positions)
+            redshiftMax = Mathf.Max(redshiftMax, galaxy.w);
+
         // Galaxies extend beyond the cosmic-web volume.
         localBounds = dataLoader.GalaxyLocalBounds;
         localBounds.Expand(galaxySize * 2f);
@@ -113,8 +124,12 @@ public class DESIGalaxyRenderer : MonoBehaviour
         Matrix4x4 datasetToWorld = transform.localToWorldMatrix;
 
         properties.SetMatrix(DatasetToWorldId, datasetToWorld);
-        properties.SetFloat(GalaxySizeId, galaxySize * transform.lossyScale.x);
+        // Grow with the square root of the dataset scale: zooming in
+        // separates galaxies without turning them into large blobs.
+        properties.SetFloat(GalaxySizeId, galaxySize * Mathf.Sqrt(transform.lossyScale.x));
         properties.SetFloat(BrightnessId, brightness);
+        properties.SetFloat(ColorByRedshiftId, colorByRedshift ? 1f : 0f);
+        properties.SetFloat(RedshiftMaxId, Mathf.Max(redshiftMax, 0.01f));
 
         RenderParams renderParams = new RenderParams(materialInstance)
         {
