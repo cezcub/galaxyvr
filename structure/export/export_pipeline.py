@@ -1,26 +1,37 @@
-from structure.export.galaxies import export_galaxies
+"""
+Build every Unity product into StreamingAssets/DESI_DR1.
+
+    python -m structure.export.export_pipeline              # analysis + export
+    python -m structure.export.export_pipeline --skip-analysis
+
+Running the analysis first guarantees the density volume, the T-web
+volume and the galaxy positions all come from the same grid.
+"""
+
+import argparse
 
 from structure.export.density import export_density
-
-from structure.export.structures import export_structures
-
+from structure.export.galaxies import export_galaxies
+from structure.export.metadata import export_metadata
 from structure.export.tweb import export_tweb
 
-from structure.export.metadata import export_metadata
 
+def run_pipeline(skip_analysis=False):
 
-def run_pipeline():
+    if not skip_analysis:
+        from structure.pipeline import run_pipeline as run_analysis
+        run_analysis()
 
     print("\n========================================")
     print("       DESI VR EXPORT PIPELINE")
     print("========================================")
 
     exporters = [
-        ("Spatial Metadata", export_metadata),
-        ("Galaxy Catalog", export_galaxies),
         ("Density Field", export_density),
-        ("Structure Map", export_structures),
         ("T-Web Classification", export_tweb),
+        ("Galaxy Catalog", export_galaxies),
+        # Last: Unity treats this file as the scene description.
+        ("Spatial Metadata", export_metadata),
     ]
 
     for name, exporter in exporters:
@@ -31,16 +42,8 @@ def run_pipeline():
 
         try:
             exporter()
-
         except Exception as error:
-
-            print(
-                f"\nPIPELINE FAILED during {name} export."
-            )
-
-            raise RuntimeError(
-                f"Export failed: {name}"
-            ) from error
+            raise RuntimeError(f"Export failed: {name}") from error
 
         print(f"\n{name} export successful.")
 
@@ -48,10 +51,12 @@ def run_pipeline():
     print("       EXPORT PIPELINE COMPLETE")
     print("========================================")
 
-    print(
-        "\nAll Unity export products have been generated."
-    )
-
 
 if __name__ == "__main__":
-    run_pipeline()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--skip-analysis",
+        action="store_true",
+        help="Reuse existing output/ analysis products.",
+    )
+    run_pipeline(parser.parse_args().skip_analysis)

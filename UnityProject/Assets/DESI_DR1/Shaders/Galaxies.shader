@@ -30,11 +30,16 @@ Shader "DESI/GalaxyPoints"
             #pragma fragment Frag
 
             #pragma target 4.5
-            #pragma multi_compile_instancing
+            #pragma multi_compile _ STEREO_INSTANCING_ON STEREO_MULTIVIEW_ON
 
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
 
+            // xyz: position in dataset local space, w: redshift.
             StructuredBuffer<float4> _GalaxyPositions;
+
+            // Set per frame by DESIGalaxyRenderer (RenderPrimitives does
+            // not provide an object matrix).
+            float4x4 _DatasetToWorld;
 
             float _GalaxySize;
             float _Brightness;
@@ -52,17 +57,26 @@ Shader "DESI/GalaxyPoints"
                 uint instanceID : SV_InstanceID
             )
             {
-                Varyings output;
+                Varyings output = (Varyings)0;
+
+            #if defined(UNITY_STEREO_INSTANCING_ENABLED)
+                // Single-pass instanced: Unity doubles the instance count
+                // and alternates eyes, so two instances share one galaxy.
+                unity_StereoEyeIndex = instanceID & 1;
+                uint galaxyIndex = instanceID >> 1;
+            #else
+                // Multiview (Quest) and multi-pass: one instance per galaxy.
+                uint galaxyIndex = instanceID;
+            #endif
 
                 UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(output);
 
-                float4 galaxy =
-                    _GalaxyPositions[instanceID];
+                float3 centerWS = mul(
+                    _DatasetToWorld,
+                    float4(_GalaxyPositions[galaxyIndex].xyz, 1.0)
+                ).xyz;
 
-                float3 centerWS =
-                    TransformObjectToWorld(galaxy.xyz);
-
-                float2 corners[6] =
+                static const float2 corners[6] =
                 {
                     float2(-1, -1),
                     float2( 1, -1),
@@ -75,20 +89,14 @@ Shader "DESI/GalaxyPoints"
 
                 float2 corner = corners[vertexID];
 
-                float3 right =
-                    UNITY_MATRIX_I_V._m00_m10_m20;
-
-                float3 up =
-                    UNITY_MATRIX_I_V._m01_m11_m21;
+                float3 right = UNITY_MATRIX_I_V._m00_m10_m20;
+                float3 up = UNITY_MATRIX_I_V._m01_m11_m21;
 
                 float3 positionWS =
                     centerWS +
-                    right * corner.x * _GalaxySize +
-                    up * corner.y * _GalaxySize;
+                    (right * corner.x + up * corner.y) * _GalaxySize;
 
-                output.positionCS =
-                    TransformWorldToHClip(positionWS);
-
+                output.positionCS = TransformWorldToHClip(positionWS);
                 output.uv = corner;
 
                 return output;
@@ -100,22 +108,14 @@ Shader "DESI/GalaxyPoints"
 
                 float radius = length(input.uv);
 
-                float alpha =
-                    1.0 - smoothstep(0.65, 1.0, radius);
+                float alpha = 1.0 - smoothstep(0.65, 1.0, radius);
 
                 if (alpha < 0.01)
                     discard;
 
-                float3 color = float3(
-                    0.45,
-                    0.75,
-                    1.0
-                ) * _Brightness;
+                float3 color = float3(0.45, 0.75, 1.0) * _Brightness;
 
-                return half4(
-                    color * alpha,
-                    alpha
-                );
+                return half4(color * alpha, alpha);
             }
 
             ENDHLSL

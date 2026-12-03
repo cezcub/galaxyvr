@@ -1,13 +1,14 @@
 {
     "format": "DESI_GALAXIES",
-    "version": 1,
+    "version": 2,
     "binary_file": "galaxies.bin",
-    "source": "/Users/aarush.tiyyagura/code/DESIVR/data/processed_galaxies.parquet",
+    "source": "processed_galaxies.parquet",
     "total_valid_galaxies": 14140400,
     "exported_galaxies": 150000,
     "sampled": true,
     "record_size_bytes": 24,
     "header_size_bytes": 12,
+    "header": "char[4] magic 'DSIG', uint32 version, uint32 count",
     "endianness": "little",
     "fields": [
         {
@@ -36,47 +37,21 @@
             "offset": 16
         }
     ],
-    "coordinate_system": {
-        "source_unit": "Mpc",
-        "unity_unit": "Unity units",
-        "unity_units_per_mpc": 0.01,
-        "origin_mpc": [
-            -0.16441594890011402,
-            -88.76339571469452,
-            1132.3103012888125
-        ],
-        "origin_definition": "Center of the shared cubic spatial grid.",
-        "axis_mapping": {
-            "unity_x": "x_mpc",
-            "unity_y": "y_mpc",
-            "unity_z": "z_cart_mpc"
-        },
-        "transform": "unity_position = (catalog_position_mpc - origin_mpc) * unity_units_per_mpc",
-        "grid_min_mpc": [
-            -4708.653629645116,
-            -4797.25260941091,
-            -3576.178912407403
-        ],
-        "grid_max_mpc": [
-            4708.324797747315,
-            4619.725817981521,
-            5840.799514985028
-        ],
-        "grid_min_unity": [
-            -47.084892136962154,
-            -47.084892136962154,
-            -47.084892136962154
-        ],
-        "grid_max_unity": [
-            47.084892136962154,
-            47.084892136962154,
-            47.084892136962154
-        ],
-        "unity_box_size": 94.16978427392431
+    "position_space": "Unity local coordinates; see spatial_metadata.json",
+    "unity_units_per_mpc": 0.01,
+    "origin_mpc": [
+        -0.16441594890011402,
+        -88.76339571469452,
+        1132.3103012888125
+    ],
+    "axis_mapping": {
+        "unity_x": "x_mpc",
+        "unity_y": "z_cart_mpc",
+        "unity_z": "y_mpc"
     },
     "redshift_statistics": {
-        "minimum": 7.575253562208673e-07,
-        "maximum": 1.6977239847183228,
-        "mean": 0.5951493978500366
+        "minimum": 2.2883907035975426e-07,
+        "maximum": 1.6975724697113037,
+        "mean": 0.5948343873023987
     }
 }

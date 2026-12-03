@@ -1,30 +1,63 @@
 {
-    "format": "DESI_DENSITY_V1",
-    "grid_size": 256,
+    "format": "DESI_DENSITY",
+    "version": 2,
+    "binary_file": "density.bin",
+    "header": "uint32 magic, version, width, height, depth",
+    "data_type": "float16",
+    "endianness": "little",
+    "texture_layout": "Unity Texture3D order: u (Unity x) fastest, then v (Unity y), then w (Unity z)",
     "dimensions": [
         256,
         256,
         256
     ],
-    "axis_order": "XYZ",
-    "box_size_mpc": 9416.97842739243,
-    "voxel_size_mpc": 36.78507198200168,
-    "grid_min_mpc": [
-        -4708.653629645116,
-        -4797.25260941091,
-        -3576.178912407403
-    ],
-    "grid_max_mpc": [
-        4708.324797747315,
-        4619.725817981521,
-        5840.799514985028
-    ],
-    "smoothing_scale_mpc": 5.0,
-    "sigma_voxels": 0.13592470343530702,
-    "mean_density_before_normalization": 0.8428335189819336,
-    "normalization": "global_grid_mean",
-    "density_type": "smoothed_galaxy_number_overdensity",
-    "galaxy_count": 14140400,
-    "data_type": "float32",
-    "endianness": "little"
+    "minimum": 0.0,
+    "maximum": 2366.546875,
+    "analysis": {
+        "grid_size": 256,
+        "coordinate_system": "comoving_cartesian",
+        "coordinate_unit": "Mpc",
+        "axis_order": [
+            "x_mpc",
+            "y_mpc",
+            "z_cart_mpc"
+        ],
+        "array_index_order": "[ix, iy, iz]",
+        "grid_minimum_mpc": [
+            -4708.653629645116,
+            -4797.25260941091,
+            -3576.178912407403
+        ],
+        "grid_maximum_mpc": [
+            4708.324797747315,
+            4619.725817981521,
+            5840.799514985028
+        ],
+        "grid_center_mpc": [
+            -0.16441594890011402,
+            -88.76339571469452,
+            1132.3103012888125
+        ],
+        "catalog_minimum_mpc": [
+            -4708.653629645116,
+            -4681.908654730114,
+            -2420.4337293310477
+        ],
+        "catalog_maximum_mpc": [
+            4708.324797747316,
+            4504.381863300725,
+            4685.054331908673
+        ],
+        "box_size_mpc": 9416.97842739243,
+        "voxel_size_mpc": 36.78507198200168,
+        "smoothing_scale_mpc": 5.0,
+        "sigma_voxels": 0.13592470343530702,
+        "galaxy_count": 14140400,
+        "occupied_voxels": 1654500,
+        "mean_smoothed_occupied_density": 8.546629905700684,
+        "normalization": "occupied_voxel_mean",
+        "selection_correction": false,
+        "survey_mask_available": false,
+        "density_interpretation": "Provisional relative observed galaxy density. Not a selection-corrected matter density field."
+    }
 }

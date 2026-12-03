@@ -192,6 +192,7 @@ def build_tweb(
     density,
     voxel_size_mpc,
     eigenvalue_threshold=0.2,
+    slice_depth=16,
 ):
     """
     Complete T-web reconstruction.
@@ -218,6 +219,7 @@ def build_tweb(
     structure_map, eigenvalues = classify_tweb(
         components,
         eigenvalue_threshold=eigenvalue_threshold,
+        slice_depth=slice_depth,
     )
 
     # 4. Classification statistics.
