@@ -52,12 +52,61 @@ All settings live in `config.yaml`.
 .venv/bin/python -m tests.test_tweb
 ```
 
-## Unity (6000.3.28f1, URP, OpenXR)
+## Running in VR on a new computer
 
-1. Open `UnityProject`, then run **DESI → Configure Project For Quest**. This sets URP and the Android player settings.
-2. Go to **Project Settings → XR Plug-in Management → Android**. Enable OpenXR and the Meta Quest feature group, then run **Project Validation → Fix All**.
-3. Add **GameObject → XR → XR Origin (VR)**, then **DESI → Create Dataset In Scene**.
-4. Build to the headset. **DESI → Validate Shaders** checks that the shaders compile.
+The Unity project is committed **ready to build**. That includes the URP pipeline, the Android/Quest player settings, OpenXR with Meta Quest support, the `DESI_VR` scene and the exported data in `StreamingAssets`. You don't need Python or the DESI catalogs just to view it.
+
+### One-time installs
+
+1. **Git**, then clone the repository. The data files are ordinary Git files (no Git LFS needed).
+2. **Unity Hub**, then **Unity 6000.3.28f1** with the **Android Build Support** module, including both of its sub-items, **OpenJDK** and **Android SDK & NDK Tools**. Other 6000.3 patch versions should work, but this is the version the project was built and tested with.
+3. **Meta Quest Developer Mode**, so the headset accepts apps from your computer:
+   1. In the Meta Horizon phone app, go to **Devices → your headset → Headset settings → Developer mode** and turn it on. This needs a free Meta developer account.
+   2. Connect the headset to the computer by USB-C.
+   3. Put the headset on and accept **Allow USB debugging** (tick **Always allow from this computer**).
+
+### Open and run
+
+1. In Unity Hub: **Add → Add project from disk** → select the `UnityProject` folder (not the repository root), then open it. The first import downloads packages and takes several minutes.
+2. **Switch the platform to Android.** The active platform is stored in `Library/`, which isn't in git, so a fresh clone opens as Windows/Mac. Go to **File → Build Profiles → Android → Switch Platform**. Alternatively, **DESI → Build Quest APK** switches automatically.
+3. With the headset connected: **File → Build Profiles → Android**, choose the Quest under **Run Device** (click **Refresh** if it's missing), then **Build And Run**. The first build takes 5–15 minutes. The app opens on the headset.
+4. To launch it again later, go to the headset's **App Library**, filter by **Unknown Sources**, and choose **DESI VR**.
+
+**No-cable alternative:** run **DESI → Build Quest APK**, which writes `UnityProject/Builds/DESI_VR.apk`. Then install it with Meta Quest Developer Hub (drag the APK onto the device), or with `adb install -r UnityProject/Builds/DESI_VR.apk`.
+
+### In the headset
+
+- You start at **Earth**, at the centre of the map. Scale: 1 m = 100 Mpc. North celestial pole is up.
+- The coloured volume around you is the cosmic web out to z = 0.2 (about 830 Mpc). Galaxies beyond it extend to about 4,700 Mpc.
+- **Left stick:** fly in the direction you're looking. **Hold X:** fly 5× faster. **Right stick:** turn.
+
+### If something is off
+
+- **DESI → Set Up Project For Quest** re-applies every setting and rebuilds the scene. It's safe to run at any time.
+- Under **Edit → Project Settings → XR Plug-in Management → Project Validation (Android tab)**, any red items block the build; use **Fix All**.
+- **DESI → Validate Shaders** checks that both DESI shaders compile.
+- **Window → General → Test Runner → PlayMode → Run All** loads the scene and checks that all the data loads.
+- A *"DESI data loading failed"* error means `Assets/StreamingAssets/DESI_DR1/` is incomplete. Re-clone, or regenerate it with the pipeline above.
+
+### Headless (CI or scripted)
+
+```bash
+Unity -batchmode -projectPath UnityProject -buildTarget Android -executeMethod DESIQuestProjectSetup.SetUpProject
+Unity -batchmode -projectPath UnityProject -runTests -testPlatform PlayMode -testResults results.xml
+Unity -batchmode -projectPath UnityProject -buildTarget Android -executeMethod DESIQuestProjectSetup.BuildQuestApk
+```
+
+`Unity` is the editor binary. On macOS that's `/Applications/Unity/Hub/Editor/6000.3.28f1/Unity.app/Contents/MacOS/Unity`; on Windows, `C:\Program Files\Unity\Hub\Editor\6000.3.28f1\Editor\Unity.exe`.
+
+### DESI menu
+
+| Item | Does |
+|---|---|
+| Set Up Project For Quest | Sets URP, the Android player settings, and OpenXR with Meta Quest and the Touch controllers. Creates the `DESI_VR` scene and puts it in the build. |
+| Create VR Scene | Rebuilds only `Assets/DESI_DR1/Scenes/DESI_VR.unity` |
+| Add Dataset To Open Scene | Adds the dataset (loader, volume, galaxies) to the current scene |
+| Validate Shaders | Reports DESI shader compile errors |
+| Build Quest APK | Builds `UnityProject/Builds/DESI_VR.apk` |
 
 ## Limitations
 

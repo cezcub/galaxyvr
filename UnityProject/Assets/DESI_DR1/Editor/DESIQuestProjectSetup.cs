@@ -1,34 +1,96 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Reflection;
 using UnityEditor;
 using UnityEditor.Build;
+using UnityEditor.Build.Reporting;
+using UnityEditor.XR.Management;
+using UnityEditor.XR.Management.Metadata;
+using UnityEditor.XR.OpenXR.Features;
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
+using UnityEngine.XR.Management;
+using UnityEngine.XR.OpenXR;
+using UnityEngine.XR.OpenXR.Features;
 
 /// <summary>
-/// DESI > Configure Project For Quest: URP pipeline asset and the
-/// Android player settings Meta Quest standalone expects.
+/// One-step project setup for Meta Quest (standalone):
 ///
-/// The XR loader is left to the XR Plug-in Management UI (Android tab:
-/// enable OpenXR, then the Meta Quest feature group, then run Project
-/// Validation > Fix All), because that flow is version specific.
+///   DESI > Set Up Project For Quest
+///   or: Unity -batchmode -projectPath UnityProject -buildTarget Android
+///             -executeMethod DESIQuestProjectSetup.SetUpProject -quit
+///
+/// Everything it writes (URP asset, ProjectSettings, Assets/XR, the scene)
+/// is committed, so a fresh clone only needs to be opened and built. It is
+/// safe to re-run.
 /// </summary>
 public static class DESIQuestProjectSetup
 {
     private const string SettingsFolder = "Assets/Settings";
     private const string PipelinePath = SettingsFolder + "/DESI_QuestURP.asset";
+    private const string XRSettingsPath = "Assets/XR/XRGeneralSettingsPerBuildTarget.asset";
 
-    [MenuItem("DESI/Configure Project For Quest")]
-    public static void Configure()
+    public const string ApkPath = "Builds/DESI_VR.apk";
+
+    // OpenXR feature IDs (featureId constants in com.unity.xr.openxr).
+    private const string MetaQuestFeatureId = "com.unity.openxr.feature.metaquest";
+    private const string OculusTouchProfileId = "com.unity.openxr.feature.input.oculustouch";
+    private const string MetaQuestTouchPlusProfileId = "com.unity.openxr.feature.input.metaquestplus";
+
+    private const string ProductName = "DESI VR";
+    private const string ApplicationId = "com.desivr.galaxyvr";
+
+    [MenuItem("DESI/Set Up Project For Quest", priority = 0)]
+    public static void SetUpProject()
     {
-        AssignRenderPipeline();
-        ConfigureAndroidPlayer();
+        try
+        {
+            AssignRenderPipeline();
+            ConfigureAndroidPlayer();
+            ConfigureXR();
+            DESISceneSetup.CreateVRScene();
 
-        AssetDatabase.SaveAssets();
+            AssetDatabase.SaveAssets();
 
-        Debug.Log("DESI: project configured for Meta Quest (URP + Android).");
+            Debug.Log("DESI: project set up for Meta Quest " +
+                      "(URP, Android, OpenXR + Meta Quest, DESI_VR scene).");
 
-        if (Application.isBatchMode)
-            EditorApplication.Exit(0);
+            ExitIfBatch(0);
+        }
+        catch (Exception e)
+        {
+            Debug.LogException(e);
+            ExitIfBatch(1);
+        }
+    }
+
+    [MenuItem("DESI/Build Quest APK", priority = 20)]
+    public static void BuildQuestApk()
+    {
+        if (EditorUserBuildSettings.activeBuildTarget != BuildTarget.Android)
+            EditorUserBuildSettings.SwitchActiveBuildTarget(
+                BuildTargetGroup.Android, BuildTarget.Android);
+
+        Directory.CreateDirectory(Path.GetDirectoryName(ApkPath));
+
+        BuildReport report = BuildPipeline.BuildPlayer(new BuildPlayerOptions
+        {
+            scenes = new[] { DESISceneSetup.ScenePath },
+            locationPathName = ApkPath,
+            target = BuildTarget.Android,
+            targetGroup = BuildTargetGroup.Android,
+            options = BuildOptions.None,
+        });
+
+        BuildSummary summary = report.summary;
+
+        Debug.Log(
+            $"DESI build: {summary.result}, {summary.totalErrors} error(s), " +
+            $"{summary.totalSize / (1024f * 1024f):F1} MB, {summary.totalTime}");
+
+        ExitIfBatch(summary.result == BuildResult.Succeeded ? 0 : 1);
     }
 
     private static void AssignRenderPipeline()
@@ -38,8 +100,7 @@ public static class DESIQuestProjectSetup
 
         if (pipeline == null)
         {
-            if (!AssetDatabase.IsValidFolder(SettingsFolder))
-                AssetDatabase.CreateFolder("Assets", "Settings");
+            DESISceneSetup.EnsureFolder(SettingsFolder);
 
             UniversalRendererData renderer =
                 ScriptableObject.CreateInstance<UniversalRendererData>();
@@ -62,16 +123,23 @@ public static class DESIQuestProjectSetup
 
         GraphicsSettings.defaultRenderPipeline = pipeline;
 
+        int current = QualitySettings.GetQualityLevel();
+
         for (int i = 0; i < QualitySettings.names.Length; i++)
         {
             QualitySettings.SetQualityLevel(i, false);
             QualitySettings.renderPipeline = pipeline;
         }
+
+        QualitySettings.SetQualityLevel(current, false);
     }
 
     private static void ConfigureAndroidPlayer()
     {
         NamedBuildTarget android = NamedBuildTarget.Android;
+
+        PlayerSettings.productName = ProductName;
+        PlayerSettings.SetApplicationIdentifier(android, ApplicationId);
 
         PlayerSettings.colorSpace = ColorSpace.Linear;
 
@@ -80,10 +148,130 @@ public static class DESIQuestProjectSetup
         PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel32;
 
         PlayerSettings.SetUseDefaultGraphicsAPIs(BuildTarget.Android, false);
-        PlayerSettings.SetGraphicsAPIs(
-            BuildTarget.Android,
-            new[] { GraphicsDeviceType.Vulkan });
+        PlayerSettings.SetGraphicsAPIs(BuildTarget.Android, new[] { GraphicsDeviceType.Vulkan });
+
+        // VR apps run landscape-left on Quest.
+        PlayerSettings.defaultInterfaceOrientation = UIOrientation.LandscapeLeft;
 
         EditorUserBuildSettings.androidBuildSubtarget = MobileTextureSubtarget.ASTC;
+    }
+
+    /// <summary>
+    /// XR Plug-in Management (Android): OpenXR loader, Meta Quest feature
+    /// group and Touch controller profiles.
+    /// </summary>
+    private static void ConfigureXR()
+    {
+        XRGeneralSettingsPerBuildTarget perTarget = FindOrCreateXRSettings();
+
+        BuildTargetGroup android = BuildTargetGroup.Android;
+
+        if (!perTarget.HasManagerSettingsForBuildTarget(android))
+            perTarget.CreateDefaultManagerSettingsForBuildTarget(android);
+
+        XRGeneralSettings general = perTarget.SettingsForBuildTarget(android);
+        general.InitManagerOnStart = true;
+
+        XRManagerSettings manager = perTarget.ManagerSettingsForBuildTarget(android);
+
+        if (!manager.activeLoaders.Any(loader => loader is OpenXRLoader))
+        {
+            if (!XRPackageMetadataStore.AssignLoader(
+                    manager, typeof(OpenXRLoader).FullName, android))
+                throw new Exception("Could not assign the OpenXR loader for Android.");
+        }
+
+        OpenXRSettings openXR = GetOrCreateOpenXRSettings(android);
+
+        FeatureHelpers.RefreshFeatures(android);
+
+        EnableFeature(android, MetaQuestFeatureId);
+        EnableFeature(android, OculusTouchProfileId);
+        EnableFeature(android, MetaQuestTouchPlusProfileId);
+
+        // Multiview on Quest; Galaxies.shader and Volume.shader support it.
+        openXR.renderMode = OpenXRSettings.RenderMode.SinglePassInstanced;
+
+        // Recommended by OpenXR validation when Meta Quest support is on.
+        openXR.latencyOptimization = OpenXRSettings.LatencyOptimization.PrioritizeInputPolling;
+
+        EditorUtility.SetDirty(openXR);
+        EditorUtility.SetDirty(general);
+        EditorUtility.SetDirty(manager);
+        EditorUtility.SetDirty(perTarget);
+    }
+
+    private static XRGeneralSettingsPerBuildTarget FindOrCreateXRSettings()
+    {
+        if (EditorBuildSettings.TryGetConfigObject(
+                XRGeneralSettings.k_SettingsKey,
+                out XRGeneralSettingsPerBuildTarget settings) && settings != null)
+            return settings;
+
+        string[] found = AssetDatabase.FindAssets("t:XRGeneralSettingsPerBuildTarget");
+
+        if (found.Length > 0)
+        {
+            settings = AssetDatabase.LoadAssetAtPath<XRGeneralSettingsPerBuildTarget>(
+                AssetDatabase.GUIDToAssetPath(found[0]));
+        }
+        else
+        {
+            DESISceneSetup.EnsureFolder(Path.GetDirectoryName(XRSettingsPath));
+            settings = ScriptableObject.CreateInstance<XRGeneralSettingsPerBuildTarget>();
+            AssetDatabase.CreateAsset(settings, XRSettingsPath);
+            AssetDatabase.SaveAssets();
+        }
+
+        EditorBuildSettings.AddConfigObject(XRGeneralSettings.k_SettingsKey, settings, true);
+
+        return settings;
+    }
+
+    private static OpenXRSettings GetOrCreateOpenXRSettings(BuildTargetGroup group)
+    {
+        OpenXRSettings settings = OpenXRSettings.GetSettingsForBuildTargetGroup(group);
+
+        if (settings != null)
+            return settings;
+
+        // OpenXRPackageSettings is internal to the OpenXR package; its
+        // public GetOrCreateInstance is what the XR settings UI calls.
+        Type packageSettings = Type.GetType(
+            "UnityEditor.XR.OpenXR.OpenXRPackageSettings, Unity.XR.OpenXR.Editor");
+
+        MethodInfo create = packageSettings?.GetMethod(
+            "GetOrCreateInstance", BindingFlags.Public | BindingFlags.Static);
+
+        if (create == null)
+            throw new Exception(
+                "OpenXR package settings API not found. Enable OpenXR manually " +
+                "(see README).");
+
+        create.Invoke(null, null);
+
+        settings = OpenXRSettings.GetSettingsForBuildTargetGroup(group);
+
+        if (settings == null)
+            throw new Exception("Could not create OpenXR settings for " + group);
+
+        return settings;
+    }
+
+    private static void EnableFeature(BuildTargetGroup group, string featureId)
+    {
+        OpenXRFeature feature = FeatureHelpers.GetFeatureWithIdForBuildTarget(group, featureId);
+
+        if (feature == null)
+            throw new Exception($"OpenXR feature {featureId} not found for {group}.");
+
+        feature.enabled = true;
+        EditorUtility.SetDirty(feature);
+    }
+
+    private static void ExitIfBatch(int code)
+    {
+        if (Application.isBatchMode)
+            EditorApplication.Exit(code);
     }
 }
