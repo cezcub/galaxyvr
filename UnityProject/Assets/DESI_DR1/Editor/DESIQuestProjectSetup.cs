@@ -155,6 +155,38 @@ public static class DESIQuestProjectSetup
         PlayerSettings.defaultInterfaceOrientation = UIOrientation.LandscapeLeft;
 
         EditorUserBuildSettings.androidBuildSubtarget = MobileTextureSubtarget.ASTC;
+
+        UseInputSystemOnly();
+    }
+
+    /// <summary>
+    /// Active Input Handling = Input System Package (New). "Both" is not
+    /// supported on Android. Nothing in the project uses the legacy
+    /// Input Manager. There is no public API for this setting, so it is set
+    /// on the serialized PlayerSettings (0 = old, 1 = new, 2 = both); the
+    /// editor applies it on its next start.
+    /// </summary>
+    private static void UseInputSystemOnly()
+    {
+        UnityEngine.Object playerSettings =
+            Unsupported.GetSerializedAssetInterfaceSingleton("PlayerSettings");
+        var serialized = new SerializedObject(playerSettings);
+        SerializedProperty handler = serialized.FindProperty("activeInputHandler");
+
+        if (handler == null)
+        {
+            Debug.LogWarning("DESI: could not find Active Input Handling; " +
+                "set it to Input System Package (New) in Player Settings.");
+            return;
+        }
+
+        if (handler.intValue != 1)
+        {
+            handler.intValue = 1;
+            serialized.ApplyModifiedPropertiesWithoutUndo();
+            Debug.Log("DESI: Active Input Handling set to Input System Package (New). " +
+                "Restart the editor if it asks.");
+        }
     }
 
     /// <summary>
