@@ -1,83 +1,67 @@
-import numpy as np
 import json
 
-from structure.catalog import (
-    load_galaxies,
-    get_positions,
-)
+import numpy as np
 
-from structure.density import build_density_field, calculate_density_contrast
-
-from structure.structures import classify_density
-
+from structure.catalog import load_galaxies, get_positions
 from structure.config import OUTPUT_DIR, CONFIG
-
-from structure.tweb import build_tweb
+from structure.density import build_density_field
+from structure.grid import compute_grid_geometry
+from structure.tweb import build_tweb, calculate_density_contrast
 
 
 def run_pipeline():
+    """
+    Scientific analysis. Writes to output/:
+        density_field.npy, density_contrast.npy, density_metadata.json,
+        structure_map.npy, tweb_metadata.json, [tweb_eigenvalues.npy]
+
+    density_metadata.json defines the shared grid that every Unity
+    export product is aligned to.
+    """
 
     print("\n=== COSMIC WEB PIPELINE ===\n")
 
-    # 1. Load catalog.
     galaxies = load_galaxies()
-
     positions = get_positions(galaxies)
+    del galaxies
 
-    # Build density
-    density, metadata = build_density_field(positions)
+    geometry = compute_grid_geometry(
+        positions,
+        CONFIG["density"]["grid_size"],
+    )
 
-    # Calculate provisional contrast
-    contrast = calculate_density_contrast(density)
+    density, metadata = build_density_field(positions, geometry)
+    del positions
 
-    # Save density
-    np.save(
-        OUTPUT_DIR / "density_field.npy",
-        density,
-        )
-
+    np.save(OUTPUT_DIR / "density_field.npy", density)
     np.save(
         OUTPUT_DIR / "density_contrast.npy",
-        contrast,
+        calculate_density_contrast(density),
     )
 
-    np.save(
-        OUTPUT_DIR / "galaxy_positions.npy",
-        positions.astype(np.float32),
-    )
+    tweb_settings = CONFIG["tweb"]
 
-    # 4. T-web classification
     structures, eigenvalues, tweb_metadata = build_tweb(
         density=density,
         voxel_size_mpc=metadata["voxel_size_mpc"],
-        eigenvalue_threshold=CONFIG["tweb"]["eigenvalue_threshold"],
+        eigenvalue_threshold=tweb_settings["eigenvalue_threshold"],
+        slice_depth=tweb_settings.get("slice_depth", 16),
     )
 
-    # 5. Save T-web structure map
-    np.save(
-        OUTPUT_DIR / "structure_map.npy",
-        structures,
-    )
+    np.save(OUTPUT_DIR / "structure_map.npy", structures)
 
-    # Save eigenvalues for scientific analysis
-    if CONFIG["tweb"]["save_eigenvalues"]:
-        np.save(
-            OUTPUT_DIR / "tweb_eigenvalues.npy",
-            eigenvalues,
-        )
+    if tweb_settings.get("save_eigenvalues", False):
+        np.save(OUTPUT_DIR / "tweb_eigenvalues.npy", eigenvalues)
 
-    # Save T-web metadata
-    with open(
-        OUTPUT_DIR / "tweb_metadata.json", "w") as f:
+    with open(OUTPUT_DIR / "tweb_metadata.json", "w") as f:
         json.dump(tweb_metadata, f, indent=4)
 
-    # 6. Save metadata.
-    with open(
-        OUTPUT_DIR / "density_metadata.json", "w") as f:
+    # Written last: its presence marks a complete analysis run.
+    with open(OUTPUT_DIR / "density_metadata.json", "w") as f:
         json.dump(metadata, f, indent=4)
 
     print("\n=== PIPELINE COMPLETE ===")
-    print(f"Galaxies: {len(galaxies):,}")
+    print(f"Galaxies: {metadata['galaxy_count']:,}")
     print(f"Density shape: {density.shape}")
     print(f"Output: {OUTPUT_DIR}")
 

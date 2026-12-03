@@ -3,7 +3,7 @@ import astropy.units as u
 from astropy.cosmology import FlatLambdaCDM
 
 
-def add_3d_positions(catalog, H0=70.0, omega_m=0.3, scale_units_per_mpc=0.001):
+def add_3d_positions(catalog, H0=70.0, omega_m=0.3):
 
     required = {"RA", "DEC", "Z"}
     missing = required.difference(catalog.columns)
@@ -49,8 +49,5 @@ def add_3d_positions(catalog, H0=70.0, omega_m=0.3, scale_units_per_mpc=0.001):
     result["y_mpc"] = y
     result["z_cart_mpc"] = z_cart
 
-    result["x_vr"] = (x * scale_units_per_mpc).astype(np.float32)
-    result["y_vr"] = (y * scale_units_per_mpc).astype(np.float32)
-    result["z_vr"] = (z_cart * scale_units_per_mpc).astype(np.float32)
 
     return result

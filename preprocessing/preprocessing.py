@@ -7,20 +7,20 @@ import pyarrow.parquet as pq
 from astropy.io import fits
 
 from preprocessing.coord_conversion import add_3d_positions
+from structure.config import CONFIG, get_path
 
 
-INPUT_FILE = Path("data/DESIDR1.fits")
-OUTPUT_FILE = Path("data/DESIDR1_processed.parquet")
+INPUT_FILE = get_path("raw_catalog")
+OUTPUT_FILE = get_path("input_catalog")
 
 CHUNK_SIZE = 500_000
 
-H0 = 70.0
-OMEGA_M = 0.3
-SCALE_UNITS_PER_MPC = 0.001
-
-OUTPUT_FILE.parent.mkdir(parents=True, exist_ok=True)
+H0 = float(CONFIG["cosmology"]["H0"])
+OMEGA_M = float(CONFIG["cosmology"]["omega_m"])
 
 def preprocess_catalog():
+    OUTPUT_FILE.parent.mkdir(parents=True, exist_ok=True)
+
     writer = None
 
     stats = {
@@ -160,7 +160,6 @@ def preprocess_catalog():
                     chunk,
                     H0=H0,
                     omega_m=OMEGA_M,
-                    scale_units_per_mpc=SCALE_UNITS_PER_MPC,
                 )
 
                 # Write each processed chunk immediately.

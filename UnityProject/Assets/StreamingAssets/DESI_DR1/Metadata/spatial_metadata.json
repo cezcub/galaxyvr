@@ -1,34 +1,22 @@
 {
     "format": "DESI_VR_SPATIAL_METADATA",
-    "version": 2,
+    "version": 3,
     "source": {
-        "catalog": "/Users/aarush.tiyyagura/code/DESIVR/data/processed_galaxies.parquet",
+        "catalog": "processed_galaxies.parquet",
         "catalog_format": "Parquet",
-        "valid_galaxies": 14140400,
-        "rejected_rows": 0
+        "valid_galaxies": 14140400
     },
     "selection": {
         "minimum_redshift": 0.0,
         "maximum_redshift": 2.0,
         "redshift_column": "Z",
-        "coordinate_columns": [
-            "x_mpc",
-            "y_mpc",
-            "z_cart_mpc"
-        ],
         "redshift_interpretation": "Observed catalog redshift."
     },
-    "spatial_bounds": {
-        "catalog_min_mpc": [
-            -4708.653629645116,
-            -4681.908654730114,
-            -2420.4337293310477
-        ],
-        "catalog_max_mpc": [
-            4708.324797747316,
-            4504.381863300725,
-            4685.054331908673
-        ],
+    "grid": {
+        "resolution": 256,
+        "box_size_mpc": 9416.97842739243,
+        "voxel_size_mpc": 36.78507198200168,
+        "smoothing_scale_mpc": 5.0,
         "grid_min_mpc": [
             -4708.653629645116,
             -4797.25260941091,
@@ -43,96 +31,52 @@
             -0.16441594890011402,
             -88.76339571469452,
             1132.3103012888125
-        ],
-        "box_size_mpc": 9416.97842739243
-    },
-    "grid": {
-        "dimensions": [
-            256,
-            256,
-            256
-        ],
-        "resolution": 256,
-        "voxel_size_mpc": 36.78507198200168,
-        "smoothing_scale_mpc": 5.0,
-        "axis_order": [
-            "x",
-            "y",
-            "z"
-        ],
-        "flattening_order": "C"
-    },
-    "coordinates": {
-        "source_unit": "Mpc",
-        "unity_unit": "Unity units",
-        "unity_units_per_mpc": 0.01,
-        "origin_mpc": [
-            -0.16441594890011402,
-            -88.76339571469452,
-            1132.3103012888125
-        ],
-        "origin_definition": "Center of the shared cubic spatial grid.",
-        "axis_mapping": {
-            "unity_x": "x_mpc",
-            "unity_y": "y_mpc",
-            "unity_z": "z_cart_mpc"
-        },
-        "transform": "unity_position = (catalog_position_mpc - origin_mpc) * unity_units_per_mpc",
-        "grid_min_mpc": [
-            -4708.653629645116,
-            -4797.25260941091,
-            -3576.178912407403
-        ],
-        "grid_max_mpc": [
-            4708.324797747315,
-            4619.725817981521,
-            5840.799514985028
-        ],
-        "grid_min_unity": [
-            -47.084892136962154,
-            -47.084892136962154,
-            -47.084892136962154
-        ],
-        "grid_max_unity": [
-            47.084892136962154,
-            47.084892136962154,
-            47.084892136962154
-        ],
-        "unity_box_size": 94.16978427392431
+        ]
     },
     "cosmology": {
         "H0": 70.0,
         "omega_m": 0.3,
         "distance_type": "Comoving distance"
     },
-    "binary_conventions": {
-        "endianness": "little",
-        "floating_point": "float32",
-        "integer_types": {
-            "uint8": "8-bit unsigned integer",
-            "uint32": "32-bit unsigned integer",
-            "uint64": "64-bit unsigned integer"
+    "coordinates": {
+        "source_unit": "Mpc",
+        "unity_units_per_mpc": 0.01,
+        "origin_mpc": [
+            -0.16441594890011402,
+            -88.76339571469452,
+            1132.3103012888125
+        ],
+        "origin_definition": "Center of the shared cubic analysis grid.",
+        "axis_mapping": {
+            "unity_x": "x_mpc",
+            "unity_y": "z_cart_mpc",
+            "unity_z": "y_mpc"
         },
-        "density_storage": "float32",
-        "structure_storage": "uint8",
-        "tweb_storage": "float32"
+        "handedness": "Catalog is right-handed; swapping y and z makes it correct in Unity's left-handed frame. North celestial pole is Unity +Y.",
+        "transform": "unity = (catalog_mpc - origin_mpc)[x, z_cart, y] * unity_units_per_mpc"
     },
-    "export_products": {
-        "galaxies": {
-            "file": "galaxies.bin",
-            "description": "Sampled DESI galaxy positions and redshifts."
+    "unity": {
+        "unitsPerMpc": 0.01,
+        "gridResolution": 256,
+        "volumeCenter": {
+            "x": 0.0,
+            "y": 0.0,
+            "z": 0.0
         },
-        "density": {
-            "file": "density.bin",
-            "description": "Smoothed normalized galaxy density field."
+        "volumeSize": {
+            "x": 94.16978427392431,
+            "y": 94.16978427392431,
+            "z": 94.16978427392431
         },
-        "tweb": {
-            "file": "tweb.bin",
-            "description": "Tidal tensor eigenvalues and web classification."
+        "observerPosition": {
+            "x": 0.0016441594890011402,
+            "y": -11.323103012888126,
+            "z": 0.8876339571469453
         },
-        "structures": {
-            "file": "structures.bin",
-            "description": "Discrete cosmic web structure classification."
-        }
+        "densityDisplayMin": 0.0,
+        "densityDisplayMax": 13.806612014770508,
+        "galaxyFile": "galaxies.bin",
+        "densityFile": "density.bin",
+        "twebFile": "tweb.bin"
     }
 }

@@ -2,17 +2,27 @@ Shader "DESI/CosmicWebVolume"
 {
     Properties
     {
-        _StructureTex ("Structure Volume", 3D) = "" {}
+        _TwebTex ("T-Web Classification", 3D) = "" {}
         _DensityTex ("Density Volume", 3D) = "" {}
 
-        _VisualizationMode ("Visualization Mode", Integer) = 2
-        _RaySteps ("Ray Steps", Integer) = 128
+        _VisualizationMode ("Visualization Mode", Integer) = 0
+        _RaySteps ("Ray Steps", Integer) = 64
 
         _Opacity ("Opacity", Float) = 0.35
         _DensityMin ("Density Minimum", Float) = 0
         _DensityMax ("Density Maximum", Float) = 3
         _DensityThreshold ("Density Threshold", Float) = 0.02
         _Brightness ("Brightness", Float) = 1.5
+
+        _ShowVoids ("Show Voids", Float) = 0
+        _ShowSheets ("Show Sheets", Float) = 1
+        _ShowFilaments ("Show Filaments", Float) = 1
+        _ShowKnots ("Show Knots", Float) = 1
+
+        _VoidOpacity ("Void Opacity", Range(0,1)) = 0.002
+        _SheetOpacity ("Sheet Opacity", Range(0,1)) = 0.025
+        _FilamentOpacity ("Filament Opacity", Range(0,1)) = 0.055
+        _KnotOpacity ("Knot Opacity", Range(0,1)) = 0.14
     }
 
     SubShader
@@ -46,8 +56,8 @@ Shader "DESI/CosmicWebVolume"
 
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
 
-            TEXTURE3D(_StructureTex);
-            SAMPLER(sampler_StructureTex);
+            TEXTURE3D(_TwebTex);
+            SAMPLER(sampler_TwebTex);
 
             TEXTURE3D(_DensityTex);
             SAMPLER(sampler_DensityTex);
@@ -62,6 +72,16 @@ Shader "DESI/CosmicWebVolume"
                 float _DensityMax;
                 float _DensityThreshold;
                 float _Brightness;
+
+                float _ShowVoids;
+                float _ShowSheets;
+                float _ShowFilaments;
+                float _ShowKnots;
+
+                float _VoidOpacity;
+                float _SheetOpacity;
+                float _FilamentOpacity;
+                float _KnotOpacity;
 
             CBUFFER_END
 
@@ -94,7 +114,6 @@ Shader "DESI/CosmicWebVolume"
                 return output;
             }
 
-            // Ray-box intersection.
             bool IntersectBox(
                 float3 origin,
                 float3 direction,
@@ -103,7 +122,7 @@ Shader "DESI/CosmicWebVolume"
             )
             {
                 float3 boxMin = float3(-0.5, -0.5, -0.5);
-                float3 boxMax = float3( 0.5,  0.5,  0.5);
+                float3 boxMax = float3(0.5, 0.5, 0.5);
 
                 float3 invDir = 1.0 / direction;
 
@@ -126,8 +145,7 @@ Shader "DESI/CosmicWebVolume"
                 return tFar >= max(tNear, 0.0);
             }
 
-            // Classification color.
-            float3 GetStructureColor(float id)
+            float3 GetTwebColor(float id)
             {
                 if (id < 0.5)
                     return float3(0.015, 0.025, 0.10);
@@ -141,30 +159,27 @@ Shader "DESI/CosmicWebVolume"
                 return float3(1.0, 0.55, 0.12);
             }
 
-            // Structure opacity.
-            float GetStructureOpacity(float id)
+            float GetTwebOpacity(float id)
             {
                 if (id < 0.5)
-                    return 0.002;
+                    return _VoidOpacity * _ShowVoids;
 
                 if (id < 1.5)
-                    return 0.025;
+                    return _SheetOpacity * _ShowSheets;
 
                 if (id < 2.5)
-                    return 0.055;
+                    return _FilamentOpacity * _ShowFilaments;
 
-                return 0.14;
+                return _KnotOpacity * _ShowKnots;
             }
 
             half4 Frag(Varyings input) : SV_Target
             {
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(input);
 
-                // Camera position in local cube coordinates.
                 float3 rayOrigin =
                     TransformWorldToObject(GetCameraPositionWS());
 
-                // Ray toward the visible back face.
                 float3 rayDirection = normalize(
                     input.positionOS - rayOrigin
                 );
@@ -187,64 +202,56 @@ Shader "DESI/CosmicWebVolume"
                 if (tFar <= tStart)
                     discard;
 
-                int steps = clamp(_RaySteps, 16, 256);
+                int steps = clamp(_RaySteps, 16, 128);
 
                 float stepSize =
                     (tFar - tStart) / (float)steps;
 
                 float4 accumulated = float4(0, 0, 0, 0);
 
-                for (int i = 0; i < 256; i++)
+                [loop]
+                for (int i = 0; i < steps; i++)
                 {
-                    if (i >= steps)
-                        break;
-
                     float t =
                         tStart + (i + 0.5) * stepSize;
 
                     float3 positionOS =
                         rayOrigin + rayDirection * t;
 
-                    // Convert object-space position to texture UV.
                     float3 uv = positionOS + 0.5;
 
-                    float structureID =
-                        SAMPLE_TEXTURE3D(
-                            _StructureTex,
-                            sampler_StructureTex,
-                            uv
-                        ).r * 255.0;
+                    float rawTweb = SAMPLE_TEXTURE3D(
+                        _TwebTex,
+                        sampler_TwebTex,
+                        uv
+                    ).r;
 
-                    float density =
-                        SAMPLE_TEXTURE3D(
-                            _DensityTex,
-                            sampler_DensityTex,
-                            uv
-                        ).r;
+                    float twebID = floor(
+                        rawTweb * 255.0 + 0.5
+                    );
 
-                    // Normalize density using configurable range.
+                    float density = SAMPLE_TEXTURE3D(
+                        _DensityTex,
+                        sampler_DensityTex,
+                        uv
+                    ).r;
+
                     float densityNormalized = saturate(
                         (density - _DensityMin) /
                         max(_DensityMax - _DensityMin, 0.0001)
                     );
 
-                    float3 structureColor =
-                        GetStructureColor(structureID);
-
-                    float structureAlpha =
-                        GetStructureOpacity(structureID);
+                    float3 twebColor = GetTwebColor(twebID);
+                    float twebAlpha = GetTwebOpacity(twebID);
 
                     float3 color;
                     float alpha;
 
-                    // MODE 0: CLASSIFIED STRUCTURES
                     if (_VisualizationMode == 0)
                     {
-                        color = structureColor;
-                        alpha = structureAlpha;
+                        color = twebColor;
+                        alpha = twebAlpha;
                     }
-
-                    // MODE 1: CONTINUOUS DENSITY
                     else if (_VisualizationMode == 1)
                     {
                         color = lerp(
@@ -256,11 +263,7 @@ Shader "DESI/CosmicWebVolume"
                         color = lerp(
                             color,
                             float3(1.0, 0.48, 0.08),
-                            smoothstep(
-                                0.65,
-                                1.0,
-                                densityNormalized
-                            )
+                            smoothstep(0.65, 1.0, densityNormalized)
                         );
 
                         alpha = smoothstep(
@@ -269,48 +272,34 @@ Shader "DESI/CosmicWebVolume"
                             densityNormalized
                         ) * 0.10;
                     }
-
-                    // MODE 2: COMBINED
                     else
                     {
-                        color = structureColor;
-
-                        color *= lerp(
+                        float densityMultiplier = lerp(
                             0.25,
                             2.0,
                             densityNormalized
                         );
 
-                        alpha = structureAlpha *
-                            lerp(
-                                0.25,
-                                2.0,
-                                densityNormalized
-                            );
+                        color = twebColor * densityMultiplier;
+                        alpha = twebAlpha * densityMultiplier;
                     }
 
                     color *= _Brightness;
-
                     alpha *= _Opacity;
 
-                    // Scale opacity according to sampling interval.
-                    // This reduces changes in appearance when
-                    // the number of ray steps changes.
-                    alpha = 1.0 - pow(
-                        max(1.0 - saturate(alpha), 0.00001),
-                        stepSize * 256.0
-                    );
-
-                    // Ignore low-density samples.
                     if (densityNormalized < _DensityThreshold)
                     {
                         if (_VisualizationMode != 0)
                             alpha = 0;
                     }
 
+                    alpha = 1.0 - pow(
+                        max(1.0 - saturate(alpha), 0.00001),
+                        stepSize * 256.0
+                    );
+
                     alpha = saturate(alpha);
 
-                    // Front-to-back alpha compositing.
                     float contribution =
                         (1.0 - accumulated.a) * alpha;
 
@@ -319,7 +308,6 @@ Shader "DESI/CosmicWebVolume"
 
                     accumulated.a += contribution;
 
-                    // Early termination.
                     if (accumulated.a > 0.97)
                         break;
                 }

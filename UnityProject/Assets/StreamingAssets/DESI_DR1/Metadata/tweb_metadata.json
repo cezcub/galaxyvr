@@ -1,0 +1,41 @@
+{
+    "format": "DESI_TWEB",
+    "version": 2,
+    "binary_file": "tweb.bin",
+    "header": "uint32 magic, version, width, height, depth",
+    "data_type": "uint8",
+    "texture_layout": "Unity Texture3D order: u (Unity x) fastest, then v (Unity y), then w (Unity z)",
+    "dimensions": [
+        256,
+        256,
+        256
+    ],
+    "classes": {
+        "0": "Void",
+        "1": "Sheet",
+        "2": "Filament",
+        "3": "Knot"
+    },
+    "statistics": {
+        "void": {
+            "class_id": 0,
+            "voxel_count": 3611060,
+            "volume_fraction": 0.21523594856262207
+        },
+        "sheet": {
+            "class_id": 1,
+            "voxel_count": 7624530,
+            "volume_fraction": 0.4544574022293091
+        },
+        "filament": {
+            "class_id": 2,
+            "voxel_count": 5459068,
+            "volume_fraction": 0.32538580894470215
+        },
+        "knot": {
+            "class_id": 3,
+            "voxel_count": 82558,
+            "volume_fraction": 0.004920840263366699
+        }
+    }
+}

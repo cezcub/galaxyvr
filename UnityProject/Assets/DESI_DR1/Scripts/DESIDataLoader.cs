@@ -1,0 +1,253 @@
+using System;
+using System.Collections;
+using UnityEngine;
+
+/// <summary>
+/// Loads every exported DESI product from StreamingAssets/DESI_DR1:
+/// the scene description (Metadata/spatial_metadata.json), the T-web
+/// and density volumes, and the galaxy sample.
+///
+/// Loading is asynchronous so it works on Quest, where StreamingAssets
+/// are packed inside the APK. Renderers wait for <see cref="Loaded"/>.
+/// </summary>
+public class DESIDataLoader : MonoBehaviour
+{
+    private const string MetadataFile = "spatial_metadata.json";
+
+    private const int VolumeHeaderSize = 20;
+
+    private const uint TwebMagic = 0x54454257;
+    private const uint TwebVersion = 2;
+
+    private const uint DensityMagic = 0x44534944;
+    private const uint DensityVersion = 2;
+
+    private const uint GalaxyMagic = 0x47495344; // "DSIG" read as uint32
+    private const uint GalaxyVersion = 2;
+    private const int GalaxyHeaderSize = 12;
+    private const int GalaxyRecordSize = 24;
+
+    [Header("Textures")]
+    public FilterMode densityFilter = FilterMode.Bilinear;
+
+    public DESIUnityMetadata Metadata { get; private set; }
+
+    public Texture3D TwebTexture { get; private set; }
+    public Texture3D DensityTexture { get; private set; }
+
+    /// <summary>Local position (xyz) and redshift (w) per galaxy.</summary>
+    public Vector4[] GalaxyPositions { get; private set; }
+    public ulong[] GalaxyTargetIDs { get; private set; }
+
+    public bool IsLoaded { get; private set; }
+    public bool HasFailed { get; private set; }
+
+    public event Action Loaded;
+
+    private void Start()
+    {
+        StartCoroutine(LoadAll());
+    }
+
+    private IEnumerator LoadAll()
+    {
+        string error = null;
+        byte[] bytes = null;
+
+        Action<byte[]> keep = b => bytes = b;
+        Action<string> fail = e => error = e;
+
+        // Scene description.
+        yield return DESIStreamingAssets.ReadBytes(
+            DESIStreamingAssets.GetPath("Metadata", MetadataFile), keep, fail);
+
+        if (!Run(error, () => Metadata = DESISpatialMetadata.Parse(
+                System.Text.Encoding.UTF8.GetString(bytes)).unity))
+            yield break;
+
+        // T-web classification.
+        yield return DESIStreamingAssets.ReadBytes(
+            DESIStreamingAssets.GetPath(Metadata.twebFile), keep, fail);
+
+        if (!Run(error, () => TwebTexture = BuildTwebTexture(bytes)))
+            yield break;
+
+        // Density.
+        yield return DESIStreamingAssets.ReadBytes(
+            DESIStreamingAssets.GetPath(Metadata.densityFile), keep, fail);
+
+        if (!Run(error, () => DensityTexture = BuildDensityTexture(bytes)))
+            yield break;
+
+        // Galaxies.
+        yield return DESIStreamingAssets.ReadBytes(
+            DESIStreamingAssets.GetPath(Metadata.galaxyFile), keep, fail);
+
+        if (!Run(error, () => ParseGalaxies(bytes)))
+            yield break;
+
+        IsLoaded = true;
+
+        Debug.Log(
+            $"DESI data loaded: {Metadata.gridResolution}^3 volumes, " +
+            $"{GalaxyPositions.Length:N0} galaxies."
+        );
+
+        Loaded?.Invoke();
+    }
+
+    private bool Run(string readError, Action step)
+    {
+        if (readError != null)
+        {
+            Fail(readError);
+            return false;
+        }
+
+        try
+        {
+            step();
+            return true;
+        }
+        catch (Exception e)
+        {
+            Fail(e.Message);
+            return false;
+        }
+    }
+
+    private void Fail(string message)
+    {
+        HasFailed = true;
+        Debug.LogError("DESI data loading failed: " + message);
+    }
+
+    private void ValidateVolumeHeader(
+        byte[] bytes, uint magic, uint version, int bytesPerVoxel, string name)
+    {
+        if (bytes.Length < VolumeHeaderSize)
+            throw new Exception($"{name}: file too small.");
+
+        if (BitConverter.ToUInt32(bytes, 0) != magic)
+            throw new Exception($"{name}: invalid magic number.");
+
+        uint fileVersion = BitConverter.ToUInt32(bytes, 4);
+
+        if (fileVersion != version)
+            throw new Exception(
+                $"{name}: version {fileVersion}, expected {version}. " +
+                "Re-run the export pipeline.");
+
+        int n = Metadata.gridResolution;
+
+        for (int i = 0; i < 3; i++)
+        {
+            if (BitConverter.ToUInt32(bytes, 8 + 4 * i) != n)
+                throw new Exception($"{name}: dimensions do not match metadata.");
+        }
+
+        long expected = VolumeHeaderSize + (long)n * n * n * bytesPerVoxel;
+
+        if (bytes.Length != expected)
+            throw new Exception($"{name}: data size incorrect.");
+    }
+
+    private Texture3D BuildTwebTexture(byte[] bytes)
+    {
+        ValidateVolumeHeader(bytes, TwebMagic, TwebVersion, 1, "T-web");
+
+        for (int i = VolumeHeaderSize; i < bytes.Length; i++)
+        {
+            if (bytes[i] > 3)
+                throw new Exception(
+                    $"T-web: invalid classification at voxel {i - VolumeHeaderSize}.");
+        }
+
+        int n = Metadata.gridResolution;
+
+        Texture3D texture = new Texture3D(n, n, n, TextureFormat.R8, false)
+        {
+            name = "DESI_Tweb_Volume",
+            filterMode = FilterMode.Point,
+            wrapMode = TextureWrapMode.Clamp,
+        };
+
+        texture.SetPixelData(bytes, 0, VolumeHeaderSize);
+        texture.Apply(false, true);
+
+        return texture;
+    }
+
+    private Texture3D BuildDensityTexture(byte[] bytes)
+    {
+        ValidateVolumeHeader(bytes, DensityMagic, DensityVersion, 2, "Density");
+
+        if (!SystemInfo.SupportsTextureFormat(TextureFormat.RHalf))
+            throw new Exception("RHalf 3D textures are not supported on this device.");
+
+        int n = Metadata.gridResolution;
+
+        // float16 voxels upload directly as RHalf.
+        Texture3D texture = new Texture3D(n, n, n, TextureFormat.RHalf, false)
+        {
+            name = "DESI_Density_Volume",
+            filterMode = densityFilter,
+            wrapMode = TextureWrapMode.Clamp,
+        };
+
+        texture.SetPixelData(bytes, 0, VolumeHeaderSize);
+        texture.Apply(false, true);
+
+        return texture;
+    }
+
+    private void ParseGalaxies(byte[] bytes)
+    {
+        if (bytes.Length < GalaxyHeaderSize)
+            throw new Exception("Galaxies: file too small.");
+
+        if (BitConverter.ToUInt32(bytes, 0) != GalaxyMagic)
+            throw new Exception("Galaxies: invalid magic number.");
+
+        uint fileVersion = BitConverter.ToUInt32(bytes, 4);
+
+        if (fileVersion != GalaxyVersion)
+            throw new Exception(
+                $"Galaxies: version {fileVersion}, expected {GalaxyVersion}. " +
+                "Re-run the export pipeline.");
+
+        int count = checked((int)BitConverter.ToUInt32(bytes, 8));
+
+        if (bytes.Length != GalaxyHeaderSize + (long)count * GalaxyRecordSize)
+            throw new Exception("Galaxies: data size incorrect.");
+
+        Vector4[] positions = new Vector4[count];
+        ulong[] targetIDs = new ulong[count];
+
+        for (int i = 0; i < count; i++)
+        {
+            int offset = GalaxyHeaderSize + i * GalaxyRecordSize;
+
+            positions[i] = new Vector4(
+                BitConverter.ToSingle(bytes, offset),
+                BitConverter.ToSingle(bytes, offset + 4),
+                BitConverter.ToSingle(bytes, offset + 8),
+                BitConverter.ToSingle(bytes, offset + 12)
+            );
+
+            targetIDs[i] = BitConverter.ToUInt64(bytes, offset + 16);
+        }
+
+        GalaxyPositions = positions;
+        GalaxyTargetIDs = targetIDs;
+    }
+
+    private void OnDestroy()
+    {
+        if (TwebTexture != null)
+            Destroy(TwebTexture);
+
+        if (DensityTexture != null)
+            Destroy(DensityTexture);
+    }
+}

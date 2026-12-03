@@ -1,14 +1,25 @@
-import json
 import struct
 
 import numpy as np
 import pyarrow.parquet as pq
 
-from structure.config import CONFIG, INPUT_FILE, PROJECT_ROOT
-from structure.export.metadata import load_metadata, get_output_directory
+from structure.catalog import selection_mask
+from structure.config import CONFIG, INPUT_FILE
+from structure.export.unity import (
+    AXIS_MAPPING,
+    get_export_directory,
+    get_metadata_directory,
+    load_analysis_metadata,
+    mpc_to_unity,
+    unity_scale,
+    write_json,
+)
 
 MAGIC = b"DSIG"
-VERSION = 1
+
+# Version 2: positions are Unity local coordinates using the
+# (x, z_cart, y) axis mapping in structure/export/unity.py.
+VERSION = 2
 
 HEADER_FORMAT = "<4sII"
 HEADER_SIZE = struct.calcsize(HEADER_FORMAT)
@@ -23,334 +34,200 @@ RECORD_DTYPE = np.dtype([
 
 RECORD_SIZE = RECORD_DTYPE.itemsize
 
-BATCH_SIZE = 500_000
+BATCH_SIZE = 1_000_000
+
+COLUMNS = ["TARGETID", "Z", "x_mpc", "y_mpc", "z_cart_mpc"]
 
 
-def load_export_metadata():
-
-    metadata = load_metadata()
-
-    return {
-        "origin": np.asarray(
-            metadata["coordinates"]["origin_mpc"],
-            dtype=np.float64,
-        ),
-
-        "scale": float(
-            metadata["coordinates"]["unity_units_per_mpc"]
-        ),
-
-        "min_redshift": float(
-            metadata["selection"]["minimum_redshift"]
-        ),
-
-        "max_redshift": float(
-            metadata["selection"]["maximum_redshift"]
-        ),
-    }
-
-
-def validate_schema(parquet_file):
-
-    required = [
-        "TARGETID",
-        "Z",
-        "x_mpc",
-        "y_mpc",
-        "z_cart_mpc",
-    ]
-
-    available = parquet_file.schema_arrow.names
-
-    missing = [
-        column for column in required
-        if column not in available
-    ]
-
-    if missing:
-        raise ValueError(
-            f"Missing Parquet columns: {missing}. "
-            "Update preprocessing to retain TARGETID."
-        )
-
-
-def collect_galaxies(metadata):
-
-    print("Reading DESI galaxy catalog...")
-
-    parquet_file = pq.ParquetFile(INPUT_FILE)
-
-    validate_schema(parquet_file)
-
-    columns = [
-        "TARGETID",
-        "Z",
-        "x_mpc",
-        "y_mpc",
-        "z_cart_mpc",
-    ]
-
-    min_z = metadata["min_redshift"]
-    max_z = metadata["max_redshift"]
-
-    origin = metadata["origin"]
-    scale = metadata["scale"]
-
-    settings = CONFIG["visualization"]
-
-    max_galaxies = settings.get("max_galaxies")
-    seed = int(settings.get("random_seed", 42))
-
-    rng = np.random.default_rng(seed)
-
-    # Reservoir sampling allows deterministic sampling
-    # without retaining the entire catalog in memory.
-    reservoir = None
-    seen = 0
-    valid_count = 0
+def iter_valid_batches(parquet_file, columns):
 
     for batch in parquet_file.iter_batches(
         batch_size=BATCH_SIZE,
         columns=columns,
     ):
-
-        table = batch.to_pydict()
-
-        redshift = np.asarray(
-            table["Z"],
-            dtype=np.float64,
-        )
+        redshift = batch.column("Z").to_numpy(zero_copy_only=False)
 
         positions = np.column_stack([
-            table["x_mpc"],
-            table["y_mpc"],
-            table["z_cart_mpc"],
-        ]).astype(np.float64)
+            batch.column(name).to_numpy(zero_copy_only=False)
+            for name in ("x_mpc", "y_mpc", "z_cart_mpc")
+        ]).astype(np.float64, copy=False)
 
-        targetid = np.asarray(
-            table["TARGETID"],
-            dtype=np.uint64,
+        valid = selection_mask(redshift, positions)
+
+        yield batch, redshift, positions, valid
+
+
+def count_valid(parquet_file):
+
+    total = 0
+
+    for _, _, _, valid in iter_valid_batches(
+        parquet_file,
+        ["Z", "x_mpc", "y_mpc", "z_cart_mpc"],
+    ):
+        total += int(np.count_nonzero(valid))
+
+    return total
+
+
+def collect_galaxies(origin, scale, expected_count):
+
+    print("Reading DESI galaxy catalog...")
+
+    parquet_file = pq.ParquetFile(INPUT_FILE)
+
+    missing = [
+        c for c in COLUMNS
+        if c not in parquet_file.schema_arrow.names
+    ]
+
+    if missing:
+        raise ValueError(f"Missing Parquet columns: {missing}")
+
+    valid_count = count_valid(parquet_file)
+
+    if valid_count != expected_count:
+        raise RuntimeError(
+            f"Catalog has {valid_count:,} selected galaxies but the "
+            f"analysis grid was built from {expected_count:,}. "
+            "Re-run the analysis pipeline."
         )
 
-        valid = (
-            np.isfinite(positions).all(axis=1)
-            & np.isfinite(redshift)
-            & (redshift > min_z)
-            & (redshift <= max_z)
+    settings = CONFIG["visualization"]
+    max_galaxies = settings.get("max_galaxies")
+    rng = np.random.default_rng(int(settings.get("random_seed", 42)))
+
+    if max_galaxies is None or max_galaxies <= 0 \
+            or max_galaxies >= valid_count:
+        chosen = np.arange(valid_count)
+    else:
+        chosen = np.sort(
+            rng.choice(valid_count, size=int(max_galaxies), replace=False)
         )
 
-        positions = positions[valid]
-        redshift = redshift[valid]
-        targetid = targetid[valid]
+    records = np.empty(len(chosen), dtype=RECORD_DTYPE)
 
-        if len(positions) == 0:
+    written = 0
+    seen = 0
+
+    for batch, redshift, positions, valid in iter_valid_batches(
+        parquet_file,
+        COLUMNS,
+    ):
+        n_valid = int(np.count_nonzero(valid))
+
+        # Chosen indices that fall inside this batch's valid rows.
+        lo = np.searchsorted(chosen, seen)
+        hi = np.searchsorted(chosen, seen + n_valid)
+        local = chosen[lo:hi] - seen
+
+        seen += n_valid
+
+        if len(local) == 0:
             continue
 
-        # Transform into Unity coordinates.
-        positions = (
-            positions - origin
-        ) * scale
+        rows = np.flatnonzero(valid)[local]
 
-        if not np.isfinite(positions).all():
-            raise ValueError(
-                "Invalid transformed galaxy coordinates."
-            )
+        unity = mpc_to_unity(positions[rows], origin, scale)
 
-        records = np.empty(
-            len(positions),
-            dtype=RECORD_DTYPE,
-        )
+        targetid = batch.column("TARGETID").to_numpy(
+            zero_copy_only=False
+        ).astype(np.uint64, copy=False)
 
-        records["x"] = positions[:, 0]
-        records["y"] = positions[:, 1]
-        records["z"] = positions[:, 2]
-        records["redshift"] = redshift
-        records["targetid"] = targetid
+        block = records[written:written + len(rows)]
+        block["x"] = unity[:, 0]
+        block["y"] = unity[:, 1]
+        block["z"] = unity[:, 2]
+        block["redshift"] = redshift[rows]
+        block["targetid"] = targetid[rows]
 
-        if max_galaxies is None or max_galaxies <= 0:
+        written += len(rows)
 
-            if reservoir is None:
-                reservoir = records
-            else:
-                reservoir = np.concatenate(
-                    (reservoir, records)
-                )
-
-        else:
-
-            if reservoir is None:
-                reservoir = np.empty(
-                    max_galaxies,
-                    dtype=RECORD_DTYPE,
-                )
-
-            for record in records:
-
-                if seen < max_galaxies:
-                    reservoir[seen] = record
-
-                else:
-                    index = rng.integers(
-                        0,
-                        seen + 1,
-                    )
-
-                    if index < max_galaxies:
-                        reservoir[index] = record
-
-                seen += 1
-
-        valid_count += len(records)
-
-        if max_galaxies is None or max_galaxies <= 0:
-            seen = valid_count
-
-        print(
-            f"Processed {valid_count:,} valid galaxies",
-            end="\r",
-        )
-
-    if reservoir is None or len(reservoir) == 0:
-        raise RuntimeError(
-            "No galaxies available for export."
-        )
-
-    if max_galaxies is not None and max_galaxies > 0:
-        reservoir = reservoir[:min(valid_count, max_galaxies)]
+        print(f"Selected {written:,}/{len(chosen):,}", end="\r")
 
     print()
-    print(f"Valid galaxies: {valid_count:,}")
-    print(f"Exported galaxies: {len(reservoir):,}")
 
-    return reservoir, valid_count
+    if written != len(chosen):
+        raise RuntimeError("Galaxy sampling did not complete.")
+
+    if not np.isfinite(
+        np.column_stack([records["x"], records["y"], records["z"]])
+    ).all():
+        raise ValueError("Invalid transformed galaxy coordinates.")
+
+    return records, valid_count
 
 
 def write_binary(records, output):
 
-    count = len(records)
+    temporary = output.with_suffix(output.suffix + ".tmp")
 
-    with open(output, "wb") as f:
-
-        f.write(
-            struct.pack(
-                HEADER_FORMAT,
-                MAGIC,
-                VERSION,
-                count,
-            )
-        )
-
+    with open(temporary, "wb") as f:
+        f.write(struct.pack(HEADER_FORMAT, MAGIC, VERSION, len(records)))
         records.tofile(f)
 
-    expected_size = (
-        HEADER_SIZE + count * RECORD_SIZE
-    )
+    if temporary.stat().st_size != HEADER_SIZE + len(records) * RECORD_SIZE:
+        raise IOError("Galaxy binary file size verification failed.")
 
-    if output.stat().st_size != expected_size:
-        raise IOError(
-            "Galaxy binary file size verification failed."
-        )
-
-
-def write_manifest(
-    records,
-    valid_count,
-    output,
-    binary_name,
-):
-
-    metadata = load_metadata()
-
-    manifest = {
-
-        "format": "DESI_GALAXIES",
-
-        "version": VERSION,
-
-        "binary_file": binary_name,
-
-        "source": str(INPUT_FILE),
-
-        "total_valid_galaxies": int(valid_count),
-
-        "exported_galaxies": int(len(records)),
-
-        "sampled": len(records) < valid_count,
-
-        "record_size_bytes": RECORD_SIZE,
-
-        "header_size_bytes": HEADER_SIZE,
-
-        "endianness": "little",
-
-        "fields": [
-            {"name": "x", "type": "float32", "offset": 0},
-            {"name": "y", "type": "float32", "offset": 4},
-            {"name": "z", "type": "float32", "offset": 8},
-            {"name": "redshift", "type": "float32", "offset": 12},
-            {"name": "targetid", "type": "uint64", "offset": 16},
-        ],
-
-        "coordinate_system": metadata["coordinates"],
-
-        "redshift_statistics": {
-            "minimum": float(records["redshift"].min()),
-            "maximum": float(records["redshift"].max()),
-            "mean": float(records["redshift"].mean()),
-        },
-    }
-
-    with open(output, "w") as f:
-        json.dump(manifest, f, indent=4)
+    temporary.replace(output)
 
 
 def export_galaxies():
 
     print("\n=== DESI GALAXY EXPORT ===\n")
 
-    metadata = load_export_metadata()
+    analysis = load_analysis_metadata()
+    origin = np.asarray(analysis["grid_center_mpc"], dtype=np.float64)
+    scale = unity_scale()
 
     records, valid_count = collect_galaxies(
-        metadata
+        origin,
+        scale,
+        int(analysis["galaxy_count"]),
     )
 
-    output_dir = get_output_directory()
+    binary_output = get_export_directory() / "galaxies.bin"
+    write_binary(records, binary_output)
 
-    binary_output = (
-        output_dir / "galaxies.bin"
-    )
-
-    manifest_output = (
-        output_dir / "galaxies_metadata.json"
-    )
-
-    print("Writing galaxy binary...")
-
-    write_binary(
-        records,
-        binary_output,
-    )
-
-    write_manifest(
-        records,
-        valid_count,
-        manifest_output,
-        binary_output.name,
+    write_json(
+        get_metadata_directory() / "galaxies_metadata.json",
+        {
+            "format": "DESI_GALAXIES",
+            "version": VERSION,
+            "binary_file": binary_output.name,
+            "source": INPUT_FILE.name,
+            "total_valid_galaxies": int(valid_count),
+            "exported_galaxies": int(len(records)),
+            "sampled": len(records) < valid_count,
+            "record_size_bytes": RECORD_SIZE,
+            "header_size_bytes": HEADER_SIZE,
+            "header": "char[4] magic 'DSIG', uint32 version, uint32 count",
+            "endianness": "little",
+            "fields": [
+                {"name": "x", "type": "float32", "offset": 0},
+                {"name": "y", "type": "float32", "offset": 4},
+                {"name": "z", "type": "float32", "offset": 8},
+                {"name": "redshift", "type": "float32", "offset": 12},
+                {"name": "targetid", "type": "uint64", "offset": 16},
+            ],
+            "position_space": (
+                "Unity local coordinates; see spatial_metadata.json"
+            ),
+            "unity_units_per_mpc": scale,
+            "origin_mpc": origin.tolist(),
+            "axis_mapping": AXIS_MAPPING,
+            "redshift_statistics": {
+                "minimum": float(records["redshift"].min()),
+                "maximum": float(records["redshift"].max()),
+                "mean": float(records["redshift"].mean()),
+            },
+        },
     )
 
     print("\n=== GALAXY EXPORT COMPLETE ===")
-
     print(f"Valid: {valid_count:,}")
     print(f"Exported: {len(records):,}")
-    print(f"Record size: {RECORD_SIZE} bytes")
-
-    print(
-        f"Binary size: "
-        f"{binary_output.stat().st_size / 1e6:.2f} MB"
-    )
-
     print(f"Binary: {binary_output}")
-    print(f"Manifest: {manifest_output}")
 
 
 if __name__ == "__main__":
