@@ -15,15 +15,27 @@ selection:
   require_finite_coordinates: true
   require_positive_redshift: true
 
-density:
-  grid_size: 256
-  smoothing_scale_mpc: 5.0
-  minimum_count: 0
-  normalization: "occupied_mean"
+# Cosmic-web analysis: DESI DR1 LSS clustering catalogs (data + randoms).
+# Files: <catalog_directory>/<tracer>_<region>_clustering.dat.fits
+#        <catalog_directory>/<tracer>_<region>_<i>_clustering.ran.fits
+# from data.desi.lbl.gov/public/dr1/survey/catalogs/dr1/LSS/iron/LSScats/v1.5/
+lss:
+  catalog_directory: "data/lss"
+  tracer: "BGS_BRIGHT"
+  regions: ["NGC", "SGC"]
+  random_indices: [0]
+  weight_column: "WEIGHT"
 
-structures:
-  low_density_percentile: 25
-  high_density_percentile: 90
+  # BGS samples galaxies ~4-6 Mpc apart out to z ~ 0.2.
+  min_redshift: 0.01
+  max_redshift: 0.2
+
+  grid_size: 384
+  padding_mpc: 60.0
+  smoothing_scale_mpc: 5.0
+
+  # Inside the survey if this fraction of the smoothing kernel is.
+  mask_coverage_threshold: 0.5
 
 tweb:
   eigenvalue_threshold: 0.2
@@ -31,7 +43,11 @@ tweb:
   save_eigenvalues: true
 
 visualization:
-  max_galaxies: 150000
+  # Galaxies shown in VR: the LSS sample that traces the cosmic-web
+  # volume, plus raw-catalog galaxies beyond it (z > lss.max_redshift)
+  # so the rest of the survey stays visible.
+  max_lss_galaxies: 100000
+  max_survey_galaxies: 100000
   random_seed: 42
   unity_units_per_mpc: 0.01
 

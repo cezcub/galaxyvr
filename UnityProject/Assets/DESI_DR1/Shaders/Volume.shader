@@ -11,6 +11,7 @@ Shader "DESI/CosmicWebVolume"
         _Opacity ("Opacity", Float) = 0.35
         _DensityMin ("Density Minimum", Float) = 0
         _DensityMax ("Density Maximum", Float) = 3
+        _DensityLogMax ("Density Encoding Log Max", Float) = 1
         _DensityThreshold ("Density Threshold", Float) = 0.02
         _Brightness ("Brightness", Float) = 1.5
 
@@ -70,6 +71,7 @@ Shader "DESI/CosmicWebVolume"
                 float _Opacity;
                 float _DensityMin;
                 float _DensityMax;
+                float _DensityLogMax;
                 float _DensityThreshold;
                 float _Brightness;
 
@@ -106,7 +108,7 @@ Shader "DESI/CosmicWebVolume"
                 UNITY_SETUP_INSTANCE_ID(input);
                 UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(output);
 
-                output.positionOS = input.positionOS;
+                output.positionOS = input.positionOS.xyz;
 
                 output.positionCS =
                     TransformObjectToHClip(input.positionOS.xyz);
@@ -220,21 +222,31 @@ Shader "DESI/CosmicWebVolume"
 
                     float3 uv = positionOS + 0.5;
 
-                    float rawTweb = SAMPLE_TEXTURE3D(
+                    // Explicit LOD 0: no mipmaps, and derivatives are
+                    // undefined inside this divergent loop.
+                    float rawTweb = SAMPLE_TEXTURE3D_LOD(
                         _TwebTex,
                         sampler_TwebTex,
-                        uv
+                        uv,
+                        0
                     ).r;
 
                     float twebID = floor(
                         rawTweb * 255.0 + 0.5
                     );
 
-                    float density = SAMPLE_TEXTURE3D(
+                    // Class 4: outside the DESI survey. No data, so
+                    // nothing is drawn there in any mode.
+                    if (twebID > 3.5)
+                        continue;
+
+                    // density.bin stores ln(1 + rho) / _DensityLogMax.
+                    float density = exp(SAMPLE_TEXTURE3D_LOD(
                         _DensityTex,
                         sampler_DensityTex,
-                        uv
-                    ).r;
+                        uv,
+                        0
+                    ).r * _DensityLogMax) - 1.0;
 
                     float densityNormalized = saturate(
                         (density - _DensityMin) /

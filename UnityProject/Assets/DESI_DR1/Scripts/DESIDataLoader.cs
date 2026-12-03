@@ -17,13 +17,16 @@ public class DESIDataLoader : MonoBehaviour
     private const int VolumeHeaderSize = 20;
 
     private const uint TwebMagic = 0x54454257;
-    private const uint TwebVersion = 2;
+    private const uint TwebVersion = 3;
+
+    /// <summary>T-web classes: 0 void, 1 sheet, 2 filament, 3 knot, 4 outside survey.</summary>
+    public const byte OutsideSurveyClass = 4;
 
     private const uint DensityMagic = 0x44534944;
-    private const uint DensityVersion = 2;
+    private const uint DensityVersion = 4;
 
     private const uint GalaxyMagic = 0x47495344; // "DSIG" read as uint32
-    private const uint GalaxyVersion = 2;
+    private const uint GalaxyVersion = 3;
     private const int GalaxyHeaderSize = 12;
     private const int GalaxyRecordSize = 24;
 
@@ -38,6 +41,9 @@ public class DESIDataLoader : MonoBehaviour
     /// <summary>Local position (xyz) and redshift (w) per galaxy.</summary>
     public Vector4[] GalaxyPositions { get; private set; }
     public ulong[] GalaxyTargetIDs { get; private set; }
+
+    /// <summary>Extent of all galaxies, in dataset local space.</summary>
+    public Bounds GalaxyLocalBounds { get; private set; }
 
     public bool IsLoaded { get; private set; }
     public bool HasFailed { get; private set; }
@@ -158,7 +164,7 @@ public class DESIDataLoader : MonoBehaviour
 
         for (int i = VolumeHeaderSize; i < bytes.Length; i++)
         {
-            if (bytes[i] > 3)
+            if (bytes[i] > OutsideSurveyClass)
                 throw new Exception(
                     $"T-web: invalid classification at voxel {i - VolumeHeaderSize}.");
         }
@@ -180,15 +186,15 @@ public class DESIDataLoader : MonoBehaviour
 
     private Texture3D BuildDensityTexture(byte[] bytes)
     {
-        ValidateVolumeHeader(bytes, DensityMagic, DensityVersion, 2, "Density");
+        ValidateVolumeHeader(bytes, DensityMagic, DensityVersion, 1, "Density");
 
-        if (!SystemInfo.SupportsTextureFormat(TextureFormat.RHalf))
-            throw new Exception("RHalf 3D textures are not supported on this device.");
+        if (Metadata.densityLogMax <= 0f)
+            throw new Exception("Density: missing densityLogMax in metadata.");
 
         int n = Metadata.gridResolution;
 
-        // float16 voxels upload directly as RHalf.
-        Texture3D texture = new Texture3D(n, n, n, TextureFormat.RHalf, false)
+        // Log-encoded bytes (decoded in Volume.shader); R8 filters everywhere.
+        Texture3D texture = new Texture3D(n, n, n, TextureFormat.R8, false)
         {
             name = "DESI_Density_Volume",
             filterMode = densityFilter,
@@ -224,22 +230,41 @@ public class DESIDataLoader : MonoBehaviour
         Vector4[] positions = new Vector4[count];
         ulong[] targetIDs = new ulong[count];
 
+        Vector3 min = Vector3.positiveInfinity;
+        Vector3 max = Vector3.negativeInfinity;
+
         for (int i = 0; i < count; i++)
         {
             int offset = GalaxyHeaderSize + i * GalaxyRecordSize;
 
-            positions[i] = new Vector4(
+            Vector3 position = new Vector3(
                 BitConverter.ToSingle(bytes, offset),
                 BitConverter.ToSingle(bytes, offset + 4),
-                BitConverter.ToSingle(bytes, offset + 8),
+                BitConverter.ToSingle(bytes, offset + 8)
+            );
+
+            positions[i] = new Vector4(
+                position.x,
+                position.y,
+                position.z,
                 BitConverter.ToSingle(bytes, offset + 12)
             );
 
             targetIDs[i] = BitConverter.ToUInt64(bytes, offset + 16);
+
+            min = Vector3.Min(min, position);
+            max = Vector3.Max(max, position);
         }
 
         GalaxyPositions = positions;
         GalaxyTargetIDs = targetIDs;
+
+        Bounds bounds = new Bounds();
+
+        if (count > 0)
+            bounds.SetMinMax(min, max);
+
+        GalaxyLocalBounds = bounds;
     }
 
     private void OnDestroy()

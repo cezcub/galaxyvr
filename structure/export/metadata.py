@@ -9,8 +9,10 @@ grid written by the analysis pipeline, so no catalog rescan is needed.
 import numpy as np
 
 from structure.config import CONFIG, INPUT_FILE, OUTPUT_DIR
+from structure.export.density import encode_density
 from structure.export.unity import (
     AXIS_MAPPING,
+    DATASET_ORIGIN_MPC,
     as_vector3,
     get_metadata_directory,
     load_analysis_metadata,
@@ -20,7 +22,7 @@ from structure.export.unity import (
     write_json,
 )
 
-METADATA_VERSION = 3
+METADATA_VERSION = 4
 
 METADATA_FILENAME = "spatial_metadata.json"
 
@@ -29,17 +31,19 @@ DENSITY_DISPLAY_PERCENTILE = 99.5
 
 def density_display_range():
     """
-    Display range for the density volume, from occupied voxels, so the
-    shader is not saturated by a handful of extreme peaks.
+    Display range for the relative density (1 + delta), from voxels
+    inside the survey, so a handful of peaks do not saturate the shader.
     """
 
     density = np.load(OUTPUT_DIR / "density_field.npy", mmap_mode="r")
-    occupied = np.asarray(density[density > 0])
+    mask = np.load(OUTPUT_DIR / "survey_mask.npy", mmap_mode="r")
 
-    if occupied.size == 0:
-        raise ValueError("Density field is empty.")
+    inside = np.asarray(density[mask])
 
-    return 0.0, float(np.percentile(occupied, DENSITY_DISPLAY_PERCENTILE))
+    if inside.size == 0:
+        raise ValueError("Survey mask is empty.")
+
+    return 0.0, float(np.percentile(inside, DENSITY_DISPLAY_PERCENTILE))
 
 
 def build_metadata():
@@ -51,12 +55,17 @@ def build_metadata():
     grid_size = int(analysis["grid_size"])
     grid_min = np.asarray(analysis["grid_minimum_mpc"], dtype=np.float64)
     grid_max = np.asarray(analysis["grid_maximum_mpc"], dtype=np.float64)
-    origin = np.asarray(analysis["grid_center_mpc"], dtype=np.float64)
+    grid_center = np.asarray(analysis["grid_center_mpc"], dtype=np.float64)
+    origin = DATASET_ORIGIN_MPC
 
     volume_size_unity = vector_mpc_to_unity(grid_max - grid_min) * scale
+    volume_center_unity = mpc_to_unity(grid_center, origin, scale)
     observer_unity = mpc_to_unity(np.zeros(3), origin, scale)
 
     display_min, display_max = density_display_range()
+    _, density_log_max = encode_density(
+        np.load(OUTPUT_DIR / "density_field.npy", mmap_mode="r")
+    )
 
     selection = CONFIG["selection"]
 
@@ -64,17 +73,25 @@ def build_metadata():
         "format": "DESI_VR_SPATIAL_METADATA",
         "version": METADATA_VERSION,
 
-        "source": {
-            "catalog": INPUT_FILE.name,
-            "catalog_format": "Parquet",
-            "valid_galaxies": int(analysis["galaxy_count"]),
+        "cosmic_web": {
+            "source": "DESI DR1 LSS clustering catalogs (LSScats v1.5)",
+            "tracer": analysis["tracer"],
+            "regions": analysis["regions"],
+            "random_indices": analysis["random_indices"],
+            "minimum_redshift": analysis["min_redshift"],
+            "maximum_redshift": analysis["max_redshift"],
+            "galaxies": int(analysis["galaxy_count"]),
+            "randoms": int(analysis["random_count"]),
+            "estimator": analysis["estimator"],
+            "mask_coverage_threshold": analysis["mask_coverage_threshold"],
+            "survey_volume_fraction_of_box": analysis["mask_volume_fraction"],
         },
 
-        "selection": {
+        "survey_galaxies": {
+            "catalog": INPUT_FILE.name,
             "minimum_redshift": float(selection["min_redshift"]),
             "maximum_redshift": float(selection["max_redshift"]),
-            "redshift_column": "Z",
-            "redshift_interpretation": "Observed catalog redshift.",
+            "shown_beyond_redshift": analysis["max_redshift"],
         },
 
         "grid": {
@@ -84,7 +101,7 @@ def build_metadata():
             "smoothing_scale_mpc": float(analysis["smoothing_scale_mpc"]),
             "grid_min_mpc": grid_min.tolist(),
             "grid_max_mpc": grid_max.tolist(),
-            "center_mpc": origin.tolist(),
+            "center_mpc": grid_center.tolist(),
         },
 
         "cosmology": {
@@ -97,7 +114,7 @@ def build_metadata():
             "source_unit": "Mpc",
             "unity_units_per_mpc": scale,
             "origin_mpc": origin.tolist(),
-            "origin_definition": "Center of the shared cubic analysis grid.",
+            "origin_definition": "Observer (Earth).",
             "axis_mapping": AXIS_MAPPING,
             "handedness": (
                 "Catalog is right-handed; swapping y and z makes it "
@@ -114,11 +131,12 @@ def build_metadata():
         "unity": {
             "unitsPerMpc": scale,
             "gridResolution": grid_size,
-            "volumeCenter": as_vector3([0.0, 0.0, 0.0]),
+            "volumeCenter": as_vector3(volume_center_unity),
             "volumeSize": as_vector3(volume_size_unity),
             "observerPosition": as_vector3(observer_unity),
             "densityDisplayMin": display_min,
             "densityDisplayMax": display_max,
+            "densityLogMax": density_log_max,
             "galaxyFile": "galaxies.bin",
             "densityFile": "density.bin",
             "twebFile": "tweb.bin",

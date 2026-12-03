@@ -22,6 +22,7 @@ from structure.export.unity import (
     vector_mpc_to_unity,
     write_volume,
 )
+from structure.export.density import decode_density, encode_density
 from structure.grid import bin_positions, compute_grid_geometry
 
 N = 16
@@ -106,8 +107,25 @@ def test_volume_header_round_trip():
         assert raw[20:] == data.tobytes()
 
 
+def test_density_encoding_round_trip():
+    rng = np.random.default_rng(2)
+    rho = np.concatenate([[0.0, 1.0], rng.lognormal(0.0, 1.0, 10_000)])
+
+    encoded, log_max = encode_density(rho)
+    decoded = decode_density(encoded, log_max)
+
+    assert encoded.dtype == np.uint8
+    assert decoded[0] == 0.0
+    assert np.isclose(decoded.max(), rho.max(), rtol=1e-6)
+
+    # Half a quantization step in log space.
+    step = log_max / 255.0
+    assert np.all(np.abs(np.log1p(decoded) - np.log1p(rho)) <= step / 2 + 1e-12)
+
+
 if __name__ == "__main__":
     tests = [
+        test_density_encoding_round_trip,
         test_galaxy_and_volume_agree,
         test_handedness_and_pole,
         test_volume_header_round_trip,

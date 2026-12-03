@@ -123,6 +123,7 @@ def calculate_structure_statistics(structure_map):
         1: "Sheet",
         2: "Filament",
         3: "Knot",
+        4: "Outside survey",
     }
 
     total = structure_map.size
