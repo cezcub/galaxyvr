@@ -89,6 +89,7 @@
         "densityDisplayMin": 0.0,
         "densityDisplayMax": 6.463311672210693,
         "densityLogMax": 3.4503952720028943,
+        "lssGalaxyCount": 100000,
         "galaxyFile": "galaxies.bin",
         "densityFile": "density.bin",
         "twebFile": "tweb.bin"
