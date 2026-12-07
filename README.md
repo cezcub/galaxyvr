@@ -142,11 +142,15 @@ mkdir -p data/lss && cd data/lss && for f in BGS_BRIGHT_NGC_clustering.dat.fits 
 
 `export_pipeline` runs `structure.pipeline` (the analysis, about 45 s and about 12 GB of RAM) and then writes `DESI-VR/Assets/StreamingAssets/DESI_DR1/`. Pass `--skip-analysis` to reuse the analysis results already in `output/`. Then open the Unity project and use option A or B to view the result.
 
-How the analysis works (`structure/density.py`, `structure/tweb.py`):
+How the analysis works (`structure/density.py`, `structure/tweb.py`, `structure/web_geometry.py`):
 
 1. Weighted data and randoms are assigned to the grid with cloud-in-cell and smoothed with the same Gaussian (5 Mpc). The density contrast is `delta = D / (alpha R) - 1`. This removes the survey's footprint, completeness and n(z).
 2. Survey mask: a voxel is inside when at least 50% of its smoothing kernel lies within the footprint and the redshift range. Outside the mask, delta = 0.
 3. T-web: eigenvalues of the tidal tensor, threshold 0.2. Class 4 marks voxels outside the survey.
+4. Web geometry, for drawing (`web.bin`):
+   - Knots: one point per connected knot region, with its size and peak density.
+   - Filaments: the centre lines of the filament regions (skeletonized, pruned of short spurs and smoothed), with their thickness.
+   - Walls: the smoothed surface around the voids (marching cubes).
 
 All settings live in `config.yaml`.
 
@@ -164,11 +168,15 @@ All settings live in `config.yaml`.
 .venv/bin/python -m tests.test_tweb
 ```
 
+```bash
+.venv/bin/python -m tests.test_web
+```
+
 ## In the headset
 
 - You start at **Earth**, at the centre of the map. Scale: 1 m = 100 Mpc. North celestial pole is up.
-- The coloured volume around you is the cosmic web out to z = 0.2 (about 830 Mpc). Galaxies beyond it extend to about 4,700 Mpc.
-- Galaxies are coloured by redshift: pale blue nearby, white and gold farther out, red at the survey's edge.
+- Around you is the cosmic web out to z = 0.2 (about 830 Mpc): glowing white-gold **knots** (dense clusters), amber **filaments** (threads joining them) and faint violet **walls** (the sheets around the empty voids). Galaxies beyond it extend to about 4,700 Mpc.
+- Galaxies are coloured by redshift: violet-blue nearby, through sky blue to mint green at z = 0.2 (the edge of the cosmic web), then yellow and orange to red at the survey's edge.
 
 | Control | Action |
 |---|---|
@@ -177,14 +185,37 @@ All settings live in `config.yaml`.
 | Grip (one hand) | Grab and drag the universe |
 | Both grips | Scale and turn the universe about your hands (north stays up) |
 | Right trigger | Select the galaxy you're pointing at: TARGETID, redshift, distance, cosmic-web environment |
-| A | Cycle views: cosmic web + galaxies → density + galaxies → galaxies only → cosmic web only |
+| A | Open or close the **views menu** (see below) |
 | B | Show or hide the wrist panel (on your left controller) |
 | Y | Reset the view |
+
+**Views menu (A).** Opens in front of you. Point the right controller at an item and pull the trigger; the current choice is marked with a blue bar. While the menu is open the trigger works the menu, not galaxy selection.
+
+- **Cosmic web + galaxies**: knots, filaments and walls with the galaxies.
+- **Galaxy density + galaxies**: the smoothed galaxy density instead of the web classes; brighter means denser.
+- **Galaxies only**: coloured by redshift, blue near to red far.
+- **Cosmic web only**.
+- **Cosmic-web layers**: **Knots**, **Filaments** and **Walls** switch each layer on or off.
+- **Distance scale: on / off**, and **Close**.
+
+**Distance scale** (bottom of your view, on by default):
+
+```
+|========|  200 Mpc
+652 million light-years
+Looking at: 1,240 Mpc away  ·  z = 0.310
+You: at Earth  ·  1 m = 100 Mpc
+```
+
+- The **bar** is a map scale for what you're looking at. It covers the labelled distance at the depth of the galaxy nearest the centre of your view. With no galaxy there, it shows the scale at arm's length, where the bar itself is.
+- **Looking at** gives that galaxy's distance from you and its redshift, or *empty space* when there's none.
+- **You** gives your distance from Earth, and the zoom: how much of the universe one real metre spans. Zooming with both grips changes it.
+- The panel follows your head loosely, which is more comfortable than a panel fixed to your view.
 
 Comfort and performance:
 - The view narrows briefly while you fly (a comfort vignette).
 - Foveated rendering is on in the Quest build.
-- The cosmic-web volume lowers its rendering detail automatically if the frame rate drops.
+- The galaxy-density volume lowers its rendering detail automatically if the frame rate drops.
 
 Several of these can be changed in the Inspector on the `DESI_VR` scene objects:
 
@@ -193,14 +224,17 @@ Several of these can be changed in the Inspector on the `DESI_VR` scene objects:
 | `DESIVRNavigation` | `snapTurn` (off = smooth turning), `movementSpeed` |
 | `DESIComfortVignette` | `vignetteEnabled` |
 | `DESIPerformance` | `foveationLevel`, `adaptiveRaySteps` |
-| `DESIGalaxyRenderer` | `colorByRedshift` |
+| `DESIGalaxyRenderer` | `colorByRedshift`, `brightness` |
+| `DESICosmicWebRenderer` (on the dataset) | layers on or off, and each layer's colour and intensity; `filamentWidth` |
+| `DESIScaleBar` (on the XR Origin) | `startVisible`, `hudDistance`, `angleBelowCentre`, `gazeAngleDegrees` |
+| `DESIViewMenu` (on the XR Origin) | `distance`, `dropBelowEyes` |
 
 ## If something is off
 
 - **DESI → Set Up Project For Quest** re-applies every setting (Quest build and desktop Play mode) and rebuilds the scene. It's safe to run at any time.
 - Under **Edit → Project Settings → XR Plug-in Management → Project Validation (Android tab)**, any red items block the build; use **Fix All**.
-- **DESI → Validate Shaders** checks that both DESI shaders compile.
-- **Window → General → Test Runner**: **PlayMode → Run All** loads the scene, then checks data loading, galaxy selection, view modes and the wiring. **EditMode → Run All** tests the grab, turn, picking and performance maths.
+- **DESI → Validate Shaders** checks that the DESI shaders compile.
+- **Window → General → Test Runner**: **PlayMode → Run All** loads the scene, then checks data loading, the cosmic-web geometry, galaxy selection, view modes, the views menu, the distance scale and the wiring. **EditMode → Run All** tests the grab, turn, picking, scale-bar, menu-pointing and performance maths, and reading the cosmic-web file.
 - A *"DESI data loading failed"* error means `Assets/StreamingAssets/DESI_DR1/` is incomplete. Download again, or regenerate it with option C.
 - For Quest Link problems, see [option B](#option-b-stream-from-a-windows-pc-quest-link).
 

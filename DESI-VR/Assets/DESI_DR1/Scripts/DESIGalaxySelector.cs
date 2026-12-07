@@ -18,6 +18,9 @@ public class DESIGalaxySelector : MonoBehaviour
     public Transform marker;
     public DESIInfoPanel infoPanel;
 
+    [Tooltip("While this menu is open, the trigger works the menu instead.")]
+    public DESIViewMenu viewMenu;
+
     [Header("Picking")]
     [Tooltip("Largest angle (degrees) between the aim ray and a galaxy.")]
     public float maxAngleDegrees = 2f;
@@ -43,7 +46,10 @@ public class DESIGalaxySelector : MonoBehaviour
         if (input == null || input.Right == null || dataLoader == null || !dataLoader.IsLoaded)
             return;
 
-        if (input.Right.TriggerPressedThisFrame && aim != null)
+        bool menuHasTrigger = viewMenu != null
+            && (viewMenu.IsOpen || viewMenu.LastClickFrame == Time.frameCount);
+
+        if (input.Right.TriggerPressedThisFrame && aim != null && !menuHasTrigger)
             SelectAlongRay(new Ray(aim.position, aim.forward));
 
         UpdateMarker();

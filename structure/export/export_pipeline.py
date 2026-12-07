@@ -14,6 +14,7 @@ from structure.export.density import export_density
 from structure.export.galaxies import export_galaxies
 from structure.export.metadata import export_metadata
 from structure.export.tweb import export_tweb
+from structure.export.web import export_web
 
 
 def run_pipeline(skip_analysis=False):
@@ -29,6 +30,7 @@ def run_pipeline(skip_analysis=False):
     exporters = [
         ("Density Field", export_density),
         ("T-Web Classification", export_tweb),
+        ("Cosmic-Web Geometry", export_web),
         ("Galaxy Catalog", export_galaxies),
         # Last: Unity treats this file as the scene description.
         ("Spatial Metadata", export_metadata),

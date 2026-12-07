@@ -3,7 +3,7 @@ using UnityEngine.UI;
 
 /// <summary>
 /// Wrist panel on the left controller: controls help, the selected
-/// galaxy, and the current view mode. B (right) toggles it.
+/// galaxy, and the current view. B (right) toggles it.
 /// </summary>
 public class DESIInfoPanel : MonoBehaviour
 {
@@ -14,7 +14,7 @@ public class DESIInfoPanel : MonoBehaviour
         "Grip: grab and move the universe\n" +
         "Both grips: scale and turn it\n" +
         "Right trigger: select a galaxy\n" +
-        "A: change view  -  Y: reset view";
+        "A: views menu  -  Y: reset view";
 
     public DESIControllerInput input;
     public Text text;
