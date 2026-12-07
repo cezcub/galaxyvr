@@ -19,7 +19,7 @@ using UnityEngine.XR.OpenXR.Features;
 /// One-step project setup for Meta Quest (standalone):
 ///
 ///   DESI > Set Up Project For Quest
-///   or: Unity -batchmode -projectPath UnityProject -buildTarget Android
+///   or: Unity -batchmode -projectPath DESI-VR -buildTarget Android
 ///             -executeMethod DESIQuestProjectSetup.SetUpProject -quit
 ///
 /// Everything it writes (URP asset, ProjectSettings, Assets/XR, the scene)
@@ -56,7 +56,8 @@ public static class DESIQuestProjectSetup
             AssetDatabase.SaveAssets();
 
             Debug.Log("DESI: project set up for Meta Quest " +
-                      "(URP, Android, OpenXR + Meta Quest, DESI_VR scene).");
+                      "(URP, Android, OpenXR + Meta Quest, DESI_VR scene) " +
+                      "and for Play mode through Quest Link (Windows, OpenXR).");
 
             ExitIfBatch(0);
         }
@@ -190,33 +191,19 @@ public static class DESIQuestProjectSetup
     }
 
     /// <summary>
-    /// XR Plug-in Management (Android): OpenXR loader, Meta Quest feature
-    /// group and Touch controller profiles.
+    /// XR Plug-in Management for both targets:
+    ///   Android: the Quest build (OpenXR, Meta Quest group, Touch profiles,
+    ///            foveated rendering).
+    ///   Standalone: Play mode in the editor through Quest Link on Windows
+    ///            (OpenXR and Touch profiles; the editor uses these settings
+    ///            in Play mode whatever the build target).
     /// </summary>
     private static void ConfigureXR()
     {
         XRGeneralSettingsPerBuildTarget perTarget = FindOrCreateXRSettings();
 
         BuildTargetGroup android = BuildTargetGroup.Android;
-
-        if (!perTarget.HasManagerSettingsForBuildTarget(android))
-            perTarget.CreateDefaultManagerSettingsForBuildTarget(android);
-
-        XRGeneralSettings general = perTarget.SettingsForBuildTarget(android);
-        general.InitManagerOnStart = true;
-
-        XRManagerSettings manager = perTarget.ManagerSettingsForBuildTarget(android);
-
-        if (!manager.activeLoaders.Any(loader => loader is OpenXRLoader))
-        {
-            if (!XRPackageMetadataStore.AssignLoader(
-                    manager, typeof(OpenXRLoader).FullName, android))
-                throw new Exception("Could not assign the OpenXR loader for Android.");
-        }
-
-        OpenXRSettings openXR = GetOrCreateOpenXRSettings(android);
-
-        FeatureHelpers.RefreshFeatures(android);
+        OpenXRSettings androidXR = EnableOpenXRLoader(perTarget, android);
 
         EnableFeature(android, MetaQuestFeatureId);
         EnableFeature(android, OculusTouchProfileId);
@@ -224,16 +211,51 @@ public static class DESIQuestProjectSetup
         // Used by DESIPerformance (XRDisplaySubsystem.foveatedRenderingLevel).
         EnableFeature(android, FoveatedRenderingId);
 
-        // Multiview on Quest; Galaxies.shader and Volume.shader support it.
-        openXR.renderMode = OpenXRSettings.RenderMode.SinglePassInstanced;
-
         // Recommended by OpenXR validation when Meta Quest support is on.
-        openXR.latencyOptimization = OpenXRSettings.LatencyOptimization.PrioritizeInputPolling;
+        androidXR.latencyOptimization = OpenXRSettings.LatencyOptimization.PrioritizeInputPolling;
+
+        BuildTargetGroup desktop = BuildTargetGroup.Standalone;
+        EnableOpenXRLoader(perTarget, desktop);
+
+        EnableFeature(desktop, OculusTouchProfileId);
+        // Touch Plus (Quest 3/3S); optional on desktop.
+        EnableFeature(desktop, MetaQuestTouchPlusProfileId, required: false);
+
+        EditorUtility.SetDirty(perTarget);
+    }
+
+    /// <summary>
+    /// OpenXR as the loader for one target, initialised on start, rendering
+    /// single-pass instanced (Galaxies.shader and Volume.shader support it).
+    /// </summary>
+    private static OpenXRSettings EnableOpenXRLoader(
+        XRGeneralSettingsPerBuildTarget perTarget, BuildTargetGroup group)
+    {
+        if (!perTarget.HasManagerSettingsForBuildTarget(group))
+            perTarget.CreateDefaultManagerSettingsForBuildTarget(group);
+
+        XRGeneralSettings general = perTarget.SettingsForBuildTarget(group);
+        general.InitManagerOnStart = true;
+
+        XRManagerSettings manager = perTarget.ManagerSettingsForBuildTarget(group);
+
+        if (!manager.activeLoaders.Any(loader => loader is OpenXRLoader))
+        {
+            if (!XRPackageMetadataStore.AssignLoader(
+                    manager, typeof(OpenXRLoader).FullName, group))
+                throw new Exception($"Could not assign the OpenXR loader for {group}.");
+        }
+
+        OpenXRSettings openXR = GetOrCreateOpenXRSettings(group);
+        FeatureHelpers.RefreshFeatures(group);
+
+        openXR.renderMode = OpenXRSettings.RenderMode.SinglePassInstanced;
 
         EditorUtility.SetDirty(openXR);
         EditorUtility.SetDirty(general);
         EditorUtility.SetDirty(manager);
-        EditorUtility.SetDirty(perTarget);
+
+        return openXR;
     }
 
     private static XRGeneralSettingsPerBuildTarget FindOrCreateXRSettings()
@@ -293,12 +315,19 @@ public static class DESIQuestProjectSetup
         return settings;
     }
 
-    private static void EnableFeature(BuildTargetGroup group, string featureId)
+    private static void EnableFeature(
+        BuildTargetGroup group, string featureId, bool required = true)
     {
         OpenXRFeature feature = FeatureHelpers.GetFeatureWithIdForBuildTarget(group, featureId);
 
         if (feature == null)
-            throw new Exception($"OpenXR feature {featureId} not found for {group}.");
+        {
+            if (required)
+                throw new Exception($"OpenXR feature {featureId} not found for {group}.");
+
+            Debug.LogWarning($"DESI: OpenXR feature {featureId} not available for {group}.");
+            return;
+        }
 
         feature.enabled = true;
         EditorUtility.SetDirty(feature);

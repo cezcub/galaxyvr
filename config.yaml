@@ -2,7 +2,7 @@ paths:
   raw_catalog: "data/desiDR1.fits"
   input_catalog: "data/processed_galaxies.parquet"
   output_directory: "output"
-  unity_export_directory: "UnityProject/Assets/StreamingAssets/DESI_DR1"
+  unity_export_directory: "DESI-VR/Assets/StreamingAssets/DESI_DR1"
 
 cosmology:
   H0: 70.0
