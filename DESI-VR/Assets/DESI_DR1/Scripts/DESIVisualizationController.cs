@@ -1,7 +1,8 @@
 using UnityEngine;
 
 /// <summary>
-/// View modes, cycled with A (right controller).
+/// View modes: which of the galaxies and the volume are shown, and what
+/// the volume shows. Chosen from the views menu (DESIViewMenu, A).
 /// </summary>
 public class DESIVisualizationController : MonoBehaviour
 {
@@ -16,9 +17,9 @@ public class DESIVisualizationController : MonoBehaviour
     [Header("Renderers")]
     public DESIGalaxyRenderer galaxyRenderer;
     public DESIVolumeRenderer volumeRenderer;
+    public DESICosmicWebRenderer webRenderer;
 
-    [Header("Input (optional)")]
-    public DESIControllerInput input;
+    [Header("Feedback (optional)")]
     public DESIInfoPanel infoPanel;
 
     [Header("Initial view")]
@@ -31,16 +32,10 @@ public class DESIVisualizationController : MonoBehaviour
         SetMode(initialMode, announce: false);
     }
 
-    private void Update()
-    {
-        if (input != null && input.Right != null && input.Right.PrimaryPressedThisFrame)
-            NextMode();
-    }
-
     public void NextMode()
     {
         int count = System.Enum.GetValues(typeof(ViewMode)).Length;
-        SetMode((ViewMode)(((int)CurrentMode + 1) % count), announce: true);
+        SetMode((ViewMode)(((int)CurrentMode + 1) % count));
     }
 
     public void SetMode(ViewMode mode, bool announce = true)
@@ -48,35 +43,56 @@ public class DESIVisualizationController : MonoBehaviour
         CurrentMode = mode;
 
         bool galaxies = mode != ViewMode.CosmicWebOnly;
-        bool volume = mode != ViewMode.GalaxiesOnly;
+        bool web = mode == ViewMode.CosmicWebAndGalaxies || mode == ViewMode.CosmicWebOnly;
+        bool density = mode == ViewMode.DensityAndGalaxies;
 
         if (galaxyRenderer != null)
             galaxyRenderer.SetVisible(galaxies);
 
+        if (webRenderer != null)
+            webRenderer.SetVisible(web);
+
+        // The volume renderer now only shows the smooth density field; the
+        // cosmic web is drawn as geometry (DESICosmicWebRenderer).
         if (volumeRenderer != null)
         {
-            volumeRenderer.SetVisible(volume);
-            volumeRenderer.SetMode(mode == ViewMode.DensityAndGalaxies
-                ? DESIVolumeRenderer.VisualizationMode.Density
-                : DESIVolumeRenderer.VisualizationMode.Tweb);
+            volumeRenderer.SetMode(DESIVolumeRenderer.VisualizationMode.Density);
+            volumeRenderer.SetVisible(density);
         }
 
         if (announce && infoPanel != null)
-            infoPanel.ShowMessage("<b>View</b>\n" + Describe(mode) + "\n\n<size=18>A: next view</size>");
+            infoPanel.ShowMessage("<b>View</b>\n" + Describe(mode) + "\n\n<size=18>A: views menu</size>");
     }
 
-    public static string Describe(ViewMode mode)
+    public static string Title(ViewMode mode)
     {
         switch (mode)
         {
-            case ViewMode.CosmicWebAndGalaxies:
-                return "Cosmic web + galaxies\nblue: sheets  cyan: filaments  orange: knots";
-            case ViewMode.DensityAndGalaxies:
-                return "Galaxy density + galaxies\nbrighter = denser";
-            case ViewMode.GalaxiesOnly:
-                return "Galaxies only\ncolour = redshift (blue near, red far)";
-            default:
-                return "Cosmic web only";
+            case ViewMode.CosmicWebAndGalaxies: return "Cosmic web + galaxies";
+            case ViewMode.DensityAndGalaxies: return "Galaxy density + galaxies";
+            case ViewMode.GalaxiesOnly: return "Galaxies only";
+            default: return "Cosmic web only";
         }
     }
+
+    /// <summary>Colour key for a view (UGUI rich text).</summary>
+    public static string Legend(ViewMode mode)
+    {
+        switch (mode)
+        {
+            case ViewMode.CosmicWebAndGalaxies: return WebLegend + "   galaxies: redshift";
+            case ViewMode.DensityAndGalaxies: return "brighter = more galaxies than average";
+            case ViewMode.GalaxiesOnly: return RedshiftLegend;
+            default: return WebLegend + "   voids: empty";
+        }
+    }
+
+    public const string WebLegend =
+        "<color=#FFE9C0>knots</color>   <color=#FFA842>filaments</color>   <color=#9C8CFF>walls</color>";
+
+    public const string RedshiftLegend =
+        "colour = redshift: <color=#6B6BFF>near</color> to <color=#73FFB3>z 0.2</color> " +
+        "to <color=#FFEB59>z 0.5</color> to <color=#FF384D>far</color>";
+
+    public static string Describe(ViewMode mode) => Title(mode) + "\n" + Legend(mode);
 }

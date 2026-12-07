@@ -148,6 +148,172 @@ public static class DESIInteractionMath
 }
 
 /// <summary>
+/// Pure helpers for the view menu and the scale readout (unit tested).
+/// </summary>
+public static class DESIHudMath
+{
+    /// <summary>Millions of light-years per megaparsec.</summary>
+    public const float MillionLightYearsPerMpc = 3.2616f;
+
+    /// <summary>
+    /// Where a world-space ray meets the z = 0 plane of a rectangle (a UI
+    /// panel or button), in the rectangle's local units. False if the ray
+    /// is parallel to it, points away from it, or misses
+    /// <paramref name="rect"/>.
+    /// </summary>
+    public static bool RayHitsRect(
+        Ray ray, Matrix4x4 worldToLocal, Matrix4x4 localToWorld, Rect rect,
+        out Vector2 localPoint, out float worldDistance)
+    {
+        localPoint = default;
+        worldDistance = 0f;
+
+        Vector3 origin = worldToLocal.MultiplyPoint3x4(ray.origin);
+        Vector3 direction = worldToLocal.MultiplyVector(ray.direction);
+
+        if (Mathf.Abs(direction.z) < 1e-8f)
+            return false;
+
+        float t = -origin.z / direction.z;
+
+        if (t <= 0f)
+            return false;
+
+        Vector3 hit = origin + t * direction;
+        localPoint = new Vector2(hit.x, hit.y);
+
+        if (!rect.Contains(localPoint))
+            return false;
+
+        worldDistance = Vector3.Distance(ray.origin, localToWorld.MultiplyPoint3x4(hit));
+        return true;
+    }
+
+    /// <summary>
+    /// Largest "nice" length (1, 2 or 5 times a power of ten) that is at
+    /// most <paramref name="maxValue"/>. Returns 0 for non-positive input.
+    /// </summary>
+    public static float NiceLength(float maxValue)
+    {
+        if (!(maxValue > 0f) || float.IsInfinity(maxValue))
+            return 0f;
+
+        float power = Mathf.Pow(10f, Mathf.Floor(Mathf.Log10(maxValue)));
+        float mantissa = maxValue / power;
+
+        // Guard against rounding just below an exact power of ten.
+        if (mantissa >= 9.9999f)
+            return 10f * power;
+
+        float nice = mantissa >= 5f ? 5f : mantissa >= 2f ? 2f : 1f;
+        return nice * power;
+    }
+
+    /// <summary>
+    /// Scale bar: a bar drawn up to <paramref name="maxBarMetres"/> long at
+    /// <paramref name="hudDistanceMetres"/> from the eye covers the same
+    /// angle as a length at <paramref name="targetDistanceMetres"/>. Returns
+    /// that length as a nice number of Mpc, and the bar length to draw.
+    /// </summary>
+    public static float ScaleBar(
+        float metresPerMpc, float hudDistanceMetres, float targetDistanceMetres,
+        float maxBarMetres, out float barMetres)
+    {
+        barMetres = 0f;
+
+        if (metresPerMpc <= 0f || hudDistanceMetres <= 0f || targetDistanceMetres <= 0f)
+            return 0f;
+
+        float maxMpc = maxBarMetres * (targetDistanceMetres / hudDistanceMetres) / metresPerMpc;
+        float niceMpc = NiceLength(maxMpc);
+
+        barMetres = maxBarMetres * niceMpc / maxMpc;
+        return niceMpc;
+    }
+
+    /// <summary>"152 Mpc", "1,520 Mpc", "0.5 Mpc".</summary>
+    public static string FormatMpc(float mpc)
+    {
+        if (mpc >= 10f)
+            return $"{mpc:N0} Mpc";
+
+        return mpc >= 1f ? $"{mpc:0.#} Mpc" : $"{mpc:0.###} Mpc";
+    }
+
+    /// <summary>"490 million light-years", "5.0 billion light-years".</summary>
+    public static string FormatLightYears(float mpc)
+    {
+        float millions = mpc * MillionLightYearsPerMpc;
+
+        if (millions >= 1000f)
+            return $"{millions / 1000f:0.0} billion light-years";
+
+        if (millions >= 10f)
+            return $"{millions:N0} million light-years";
+
+        return $"{millions:0.##} million light-years";
+    }
+}
+
+/// <summary>
+/// Finds the point nearest in angle to a ray, spread over several frames
+/// (a fixed number of points per call) so large catalogs don't cause a
+/// frame spike. <see cref="Result"/> updates after each full pass.
+/// </summary>
+public class DESIGazeScanner
+{
+    public int Result { get; private set; } = -1;
+    public bool HasCompletedPass { get; private set; }
+
+    private int cursor;
+    private int best = -1;
+    private float bestTan = float.MaxValue;
+
+    /// <summary>Scan up to <paramref name="budget"/> more points.</summary>
+    public void Step(Vector4[] localPoints, Matrix4x4 localToWorld, Ray ray, float maxAngleDegrees, int budget)
+    {
+        if (localPoints == null || localPoints.Length == 0)
+        {
+            Result = -1;
+            return;
+        }
+
+        Vector3 direction = ray.direction.normalized;
+        float maxTan = Mathf.Tan(maxAngleDegrees * Mathf.Deg2Rad);
+        int end = Mathf.Min(localPoints.Length, cursor + Mathf.Max(1, budget));
+
+        for (int i = cursor; i < end; i++)
+        {
+            Vector4 p = localPoints[i];
+            Vector3 offset = localToWorld.MultiplyPoint3x4(new Vector3(p.x, p.y, p.z)) - ray.origin;
+            float along = Vector3.Dot(offset, direction);
+
+            if (along <= 0f)
+                continue;
+
+            float tan = (offset - along * direction).magnitude / along;
+
+            if (tan <= maxTan && tan < bestTan)
+            {
+                best = i;
+                bestTan = tan;
+            }
+        }
+
+        cursor = end;
+
+        if (cursor >= localPoints.Length)
+        {
+            Result = best;
+            HasCompletedPass = true;
+            cursor = 0;
+            best = -1;
+            bestTan = float.MaxValue;
+        }
+    }
+}
+
+/// <summary>
 /// Adjusts the volume's ray-march step count to hold the headset frame
 /// rate: steps drop quickly when frames run long and recover slowly when
 /// there is headroom.

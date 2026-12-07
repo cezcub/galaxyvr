@@ -1,6 +1,6 @@
 {
     "format": "DESI_VR_SPATIAL_METADATA",
-    "version": 4,
+    "version": 5,
     "cosmic_web": {
         "source": "DESI DR1 LSS clustering catalogs (LSScats v1.5)",
         "tracer": "BGS_BRIGHT",
@@ -92,6 +92,7 @@
         "lssGalaxyCount": 100000,
         "galaxyFile": "galaxies.bin",
         "densityFile": "density.bin",
-        "twebFile": "tweb.bin"
+        "twebFile": "tweb.bin",
+        "webFile": "web.bin"
     }
 }

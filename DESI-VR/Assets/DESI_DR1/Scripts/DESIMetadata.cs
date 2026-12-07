@@ -35,12 +35,15 @@ public class DESIUnityMetadata
     public string galaxyFile;
     public string densityFile;
     public string twebFile;
+
+    /// <summary>Cosmic-web geometry: knots, filament spines, walls (DESICosmicWeb).</summary>
+    public string webFile;
 }
 
 [Serializable]
 public class DESISpatialMetadata
 {
-    public const int SupportedVersion = 4;
+    public const int SupportedVersion = 5;
 
     public string format;
     public int version;

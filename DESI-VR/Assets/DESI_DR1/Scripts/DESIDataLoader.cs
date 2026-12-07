@@ -42,6 +42,9 @@ public class DESIDataLoader : MonoBehaviour
     public Vector4[] GalaxyPositions { get; private set; }
     public ulong[] GalaxyTargetIDs { get; private set; }
 
+    /// <summary>Knots, filament spines and walls (web.bin).</summary>
+    public DESICosmicWeb CosmicWeb { get; private set; }
+
     /// <summary>Extent of all galaxies, in dataset local space.</summary>
     public Bounds GalaxyLocalBounds { get; private set; }
 
@@ -96,11 +99,20 @@ public class DESIDataLoader : MonoBehaviour
         if (!Run(error, () => ParseGalaxies(bytes)))
             yield break;
 
+        // Cosmic-web geometry.
+        yield return DESIStreamingAssets.ReadBytes(
+            DESIStreamingAssets.GetPath(Metadata.webFile), keep, fail);
+
+        if (!Run(error, () => CosmicWeb = DESICosmicWeb.Parse(bytes)))
+            yield break;
+
         IsLoaded = true;
 
         Debug.Log(
             $"DESI data loaded: {Metadata.gridResolution}^3 volumes, " +
-            $"{GalaxyPositions.Length:N0} galaxies."
+            $"{GalaxyPositions.Length:N0} galaxies, {CosmicWeb.Knots.Length:N0} knots, " +
+            $"{CosmicWeb.SegmentCount:N0} filament segments, " +
+            $"{CosmicWeb.SheetTriangles.Length / 3:N0} wall triangles."
         );
 
         Loaded?.Invoke();

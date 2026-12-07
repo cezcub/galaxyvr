@@ -24,7 +24,7 @@ from structure.export.unity import (
     write_json,
 )
 
-METADATA_VERSION = 4
+METADATA_VERSION = 5  # adds webFile
 
 METADATA_FILENAME = "spatial_metadata.json"
 
@@ -166,6 +166,7 @@ def build_metadata():
             "galaxyFile": "galaxies.bin",
             "densityFile": "density.bin",
             "twebFile": "tweb.bin",
+            "webFile": "web.bin",
         },
     }
 

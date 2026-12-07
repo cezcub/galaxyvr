@@ -12,7 +12,7 @@ using UnityEngine.UI;
 /// Builds the DESI VR scene:
 ///   - XR rig: head camera starting at Earth (the dataset origin), tracked
 ///     controllers (grip pose) with an aim pose for selection, a wrist info
-///     panel and a comfort vignette;
+///     panel, a comfort vignette, the views menu and the distance scale;
 ///   - the dataset (loader, cosmic-web volume, galaxies) with grab
 ///     navigation, galaxy selection, view modes and Quest performance
 ///     settings.
@@ -72,8 +72,22 @@ public static class DESISceneSetup
         DESIDataLoader loader = dataset.GetComponent<DESIDataLoader>();
 
         DESIVisualizationController views = dataset.GetComponent<DESIVisualizationController>();
-        views.input = input;
         views.infoPanel = panel;
+
+        // Distance scale below the centre of view, and the views menu (A).
+        // Both live on the rig, so locomotion carries them along.
+        DESIScaleBar scaleBar = rig.AddComponent<DESIScaleBar>();
+        scaleBar.head = camera.transform;
+        scaleBar.dataLoader = loader;
+
+        DESIViewMenu menu = rig.AddComponent<DESIViewMenu>();
+        menu.input = input;
+        menu.views = views;
+        menu.scaleBar = scaleBar;
+        menu.webRenderer = dataset.GetComponent<DESICosmicWebRenderer>();
+        menu.head = camera.transform;
+        menu.aim = rightAim;
+        menu.aimBeam = rightAim.GetComponent<LineRenderer>();
 
         DESIGrabNavigation grab = dataset.AddComponent<DESIGrabNavigation>();
         grab.input = input;
@@ -86,6 +100,7 @@ public static class DESISceneSetup
         selector.aim = rightAim;
         selector.marker = CreateSelectionMarker();
         selector.infoPanel = panel;
+        selector.viewMenu = menu;
 
         DESIPerformance performance = dataset.AddComponent<DESIPerformance>();
         performance.volumeRenderer = dataset.GetComponent<DESIVolumeRenderer>();
@@ -327,10 +342,17 @@ public static class DESISceneSetup
         galaxies.dataLoader = loader;
         galaxies.galaxyMaterial = galaxyMaterial;
 
+        DESICosmicWebRenderer web = dataset.AddComponent<DESICosmicWebRenderer>();
+        web.dataLoader = loader;
+        web.knotMaterial = ShaderMaterial("DESIWebKnots", "DESI/WebKnots");
+        web.filamentMaterial = ShaderMaterial("DESIWebFilaments", "DESI/WebFilaments");
+        web.sheetMaterial = ShaderMaterial("DESIWebWalls", "DESI/WebSheets");
+
         DESIVisualizationController controller =
             dataset.AddComponent<DESIVisualizationController>();
         controller.galaxyRenderer = galaxies;
         controller.volumeRenderer = volume;
+        controller.webRenderer = web;
 
         return dataset;
     }
@@ -389,7 +411,7 @@ public static class DESISceneSetup
     {
         int errors = 0;
 
-        foreach (string name in new[] { "DESI/CosmicWebVolume", "DESI/GalaxyPoints", "DESI/ComfortVignette" })
+        foreach (string name in new[] { "DESI/CosmicWebVolume", "DESI/GalaxyPoints", "DESI/ComfortVignette", "DESI/WebKnots", "DESI/WebFilaments", "DESI/WebSheets" })
         {
             Shader shader = Shader.Find(name);
 

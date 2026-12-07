@@ -17,6 +17,7 @@ public class DESIGalaxyRenderer : MonoBehaviour
     private static readonly int BrightnessId = Shader.PropertyToID("_Brightness");
     private static readonly int ColorByRedshiftId = Shader.PropertyToID("_ColorByRedshift");
     private static readonly int RedshiftMaxId = Shader.PropertyToID("_RedshiftMax");
+    private static readonly int RedshiftSplitId = Shader.PropertyToID("_RedshiftSplit");
 
     [Header("References")]
     public DESIDataLoader dataLoader;
@@ -25,10 +26,14 @@ public class DESIGalaxyRenderer : MonoBehaviour
     [Header("Rendering")]
     [Tooltip("Billboard half-size in dataset local units (0.025 = 2.5 Mpc at 0.01 units/Mpc).")]
     public float galaxySize = 0.025f;
-    public float brightness = 1.5f;
+    public float brightness = 1f;
 
     [Tooltip("Colour galaxies by redshift (pale blue near, red far) instead of one colour.")]
     public bool colorByRedshift = true;
+
+    [Tooltip("Redshift where the colour scale switches from the cosmic-web " +
+             "range (blue to mint) to the far survey (yellow to red).")]
+    public float redshiftSplit = 0.2f;
 
     private GraphicsBuffer galaxyBuffer;
     private MaterialPropertyBlock properties;
@@ -130,6 +135,7 @@ public class DESIGalaxyRenderer : MonoBehaviour
         properties.SetFloat(BrightnessId, brightness);
         properties.SetFloat(ColorByRedshiftId, colorByRedshift ? 1f : 0f);
         properties.SetFloat(RedshiftMaxId, Mathf.Max(redshiftMax, 0.01f));
+        properties.SetFloat(RedshiftSplitId, Mathf.Max(redshiftSplit, 0.001f));
 
         RenderParams renderParams = new RenderParams(materialInstance)
         {
