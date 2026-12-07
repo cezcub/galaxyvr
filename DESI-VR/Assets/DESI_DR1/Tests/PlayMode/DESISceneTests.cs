@@ -11,7 +11,7 @@ using UnityEngine.TestTools;
 ///
 /// Any Debug.LogError during the test fails it (Unity Test Framework).
 /// Run: Window > General > Test Runner > PlayMode, or headless:
-///   Unity -batchmode -projectPath UnityProject -runTests -testPlatform PlayMode
+///   Unity -batchmode -projectPath DESI-VR -runTests -testPlatform PlayMode
 /// </summary>
 public class DESISceneTests
 {
