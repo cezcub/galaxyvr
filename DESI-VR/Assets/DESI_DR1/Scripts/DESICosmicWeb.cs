@@ -189,6 +189,27 @@ public class DESICosmicWeb
             }
         }
 
+        // Branches are stored as separate chains that meet at junctions
+        // with their own copies of the junction point. Count connections
+        // per position, so only true dead ends (not junctions) fade out.
+        var connections = new System.Collections.Generic.Dictionary<Vector3, int>();
+
+        for (int i = 0; i < n; i++)
+        {
+            if (degree[i] == 0)
+                continue;
+
+            Vector3 p = FilamentVertices[i];
+            connections.TryGetValue(p, out int count);
+            connections[p] = count + degree[i];
+        }
+
+        for (int i = 0; i < n; i++)
+        {
+            if (degree[i] == 1)
+                degree[i] = connections[(Vector3)FilamentVertices[i]];
+        }
+
         var positions = new Vector3[n * 2];
         var side = new Vector2[n * 2];
         var tangent = new Vector4[n * 2];

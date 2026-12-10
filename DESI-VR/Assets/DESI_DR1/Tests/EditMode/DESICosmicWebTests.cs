@@ -123,4 +123,28 @@ public class DESICosmicWebTests
         Assert.AreEqual(80000, knots.vertexCount);
         UnityEngine.Object.DestroyImmediate(knots);
     }
+
+    [Test]
+    public void OnlyTrueDeadEndsFade()
+    {
+        // Two branches stored as separate chains, meeting at x = 1 with
+        // their own copies of the junction point.
+        var web = new DESICosmicWeb
+        {
+            FilamentVertices = new[]
+            {
+                new Vector4(0, 0, 0, 0.1f), new Vector4(1, 0, 0, 0.1f),
+                new Vector4(1, 0, 0, 0.1f), new Vector4(2, 0, 0, 0.1f),
+            },
+            FilamentDelta = new float[4],
+            FilamentSegments = new[] { 0, 1, 2, 3 },
+        };
+
+        Mesh mesh = web.BuildFilamentMesh();
+        var data = new System.Collections.Generic.List<Vector2>();
+        mesh.GetUVs(2, data);
+
+        CollectionAssert.AreEqual(new[] { 1f, 1f, 0f, 0f, 0f, 0f, 1f, 1f }, data.Select(d => d.y).ToArray());
+        UnityEngine.Object.DestroyImmediate(mesh);
+    }
 }
