@@ -1,0 +1,86 @@
+{
+    "format": "DESI_DENSITY",
+    "version": 4,
+    "binary_file": "density.bin",
+    "header": "uint32 magic, version, width, height, depth",
+    "data_type": "uint8",
+    "quantity": "relative density rho = 1 + delta",
+    "encoding": "byte = round(255 * ln(1 + rho) / log_max)",
+    "decoding": "rho = exp(byte / 255 * log_max) - 1",
+    "log_max": 3.4503952720028943,
+    "texture_layout": "Unity Texture3D order: u (Unity x) fastest, then v (Unity y), then w (Unity z)",
+    "dimensions": [
+        384,
+        384,
+        384
+    ],
+    "minimum": 0.0,
+    "maximum": 30.512845993041992,
+    "analysis": {
+        "grid_size": 384,
+        "coordinate_system": "comoving_cartesian",
+        "coordinate_unit": "Mpc",
+        "axis_order": [
+            "x_mpc",
+            "y_mpc",
+            "z_cart_mpc"
+        ],
+        "array_index_order": "[ix, iy, iz]",
+        "grid_minimum_mpc": [
+            -876.637859517423,
+            -881.3297333257742,
+            -610.8067864525747
+        ],
+        "grid_maximum_mpc": [
+            876.3744075452402,
+            871.6825337368889,
+            1142.2054806100884
+        ],
+        "grid_center_mpc": [
+            -0.1317259860913964,
+            -4.823599794442657,
+            265.69934707875694
+        ],
+        "catalog_minimum_mpc": [
+            -816.637859517423,
+            -796.6172665573123,
+            -270.3014905771713
+        ],
+        "catalog_maximum_mpc": [
+            816.3744075452402,
+            786.970066968427,
+            801.7001847346852
+        ],
+        "padding_mpc": 60.0,
+        "box_size_mpc": 1753.012267062663,
+        "voxel_size_mpc": 4.565136112142352,
+        "smoothing_scale_mpc": 5.0,
+        "sigma_voxels": 1.0952575952118924,
+        "tracer": "BGS_BRIGHT",
+        "regions": [
+            "NGC",
+            "SGC"
+        ],
+        "random_indices": [
+            0
+        ],
+        "min_redshift": 0.01,
+        "max_redshift": 0.2,
+        "weight_column": "WEIGHT",
+        "galaxy_count": 1926581,
+        "random_count": 9096019,
+        "alpha": 0.21233520378340645,
+        "mask_coverage_threshold": 0.5,
+        "masked_voxels": 5333471,
+        "mask_volume_fraction": 0.094192487222177,
+        "delta_statistics_in_mask": {
+            "mean": 0.01732037216424942,
+            "std": 1.1198328733444214,
+            "min": -1.0,
+            "max": 29.512845993041992
+        },
+        "selection_correction": true,
+        "estimator": "delta = D_s / (alpha R_s) - 1, CIC, Gaussian smoothing",
+        "density_interpretation": "Smoothed galaxy overdensity of the DESI DR1 LSS sample, corrected for survey selection with randoms. In redshift space (no RSD correction)."
+    }
+}

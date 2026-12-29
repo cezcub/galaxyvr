@@ -1,0 +1,9 @@
+{
+    "method": "Knots: connected T-web knot regions. Filaments: skeleton of the filament + knot region (skimage.morphology.skeletonize), spurs pruned, smoothed. Sheets: marching-cubes boundary of the non-void region (smoothed indicator, level 0.5).",
+    "knots": 8014,
+    "filament_vertices": 86146,
+    "filament_segments": 75648,
+    "sheet_vertices": 362519,
+    "sheet_triangles": 590889,
+    "file_size_bytes": 18279536
+}

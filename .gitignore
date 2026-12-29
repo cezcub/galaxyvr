@@ -1,0 +1,30 @@
+.venv*/
+
+data/
+
+output/
+
+__pycache__/
+*.pyc
+
+.DS_Store
+
+# Unity (generated)
+DESI-VR/[Ll]ibrary/
+DESI-VR/[Tt]emp/
+DESI-VR/[Oo]bj/
+DESI-VR/[Bb]uild/
+DESI-VR/[Bb]uilds/
+DESI-VR/[Ll]ogs/
+DESI-VR/[Uu]ser[Ss]ettings/
+DESI-VR/*.csproj
+DESI-VR/*.sln
+DESI-VR/.vs/
+DESI-VR/.idea/
+*.apk
+*.aab
+
+# Export temp files
+*.tmp
+DESI-VR/.vscode/
+DESI-VR/.utmp/
